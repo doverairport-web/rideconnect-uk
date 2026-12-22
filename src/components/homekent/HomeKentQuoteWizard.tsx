@@ -138,7 +138,7 @@ export function HomeKentQuoteWizard({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [reference, setReference] = useState("");
-  const [contact, setContact] = useState<ContactDraft>(EMPTY_CONTACT);
+  const contactRef = useRef<ContactDraft>(EMPTY_CONTACT);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -619,8 +619,7 @@ export function HomeKentQuoteWizard({
             </p>
 
             <QuoteRequestForm
-              contact={contact}
-              onContactChange={setContact}
+              contactRef={contactRef}
               onSubmit={submitQuote}
               onBack={() => goTo(0)}
               submitting={submitting}
@@ -652,8 +651,7 @@ export function HomeKentQuoteWizard({
             </p>
 
             <QuoteRequestForm
-              contact={contact}
-              onContactChange={setContact}
+              contactRef={contactRef}
               onSubmit={submitQuote}
               onBack={() => goTo(1)}
               submitting={submitting}
@@ -699,27 +697,58 @@ export function HomeKentQuoteWizard({
   );
 }
 
+function readContact(form: HTMLFormElement): ContactDraft {
+  const data = new FormData(form);
+  const text = (name: keyof ContactDraft) => {
+    const value = data.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  return {
+    name: text("name"),
+    phone: text("phone"),
+    email: text("email"),
+    postcode: text("postcode"),
+    preferredDate: text("preferredDate"),
+    notes: text("notes"),
+  };
+}
+
 function QuoteRequestForm({
-  contact,
-  onContactChange,
+  contactRef,
   onSubmit,
   onBack,
   submitting,
   submitError,
 }: {
-  contact: ContactDraft;
-  onContactChange: (contact: ContactDraft) => void;
+  contactRef: { current: ContactDraft };
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onBack: () => void;
   submitting: boolean;
   submitError: string;
 }) {
-  function update(field: keyof ContactDraft, value: string) {
-    onContactChange({ ...contact, [field]: value });
+  const formRef = useRef<HTMLFormElement>(null);
+  const saved = contactRef.current;
+
+  function remember() {
+    if (formRef.current) contactRef.current = readContact(formRef.current);
   }
 
+  useEffect(() => {
+    const form = formRef.current;
+    return () => {
+      if (form) contactRef.current = readContact(form);
+    };
+  }, [contactRef]);
+
   return (
-    <form onSubmit={onSubmit} noValidate className="mt-8 border-t border-homekent-navy/10 pt-6">
+    <form
+      ref={formRef}
+      onSubmit={onSubmit}
+      onInput={remember}
+      onChange={remember}
+      noValidate
+      className="mt-8 border-t border-homekent-navy/10 pt-6"
+    >
       <h3 className="font-serif text-xl font-bold text-homekent-navy">Send your quote request</h3>
       <p className="mt-1 text-sm text-homekent-muted">
         We&apos;ll review your details and get back to you to confirm the price and organise a date.
@@ -733,8 +762,7 @@ function QuoteRequestForm({
             required
             autoComplete="name"
             maxLength={120}
-            value={contact.name}
-            onChange={(event) => update("name", event.target.value)}
+            defaultValue={saved.name}
             className={inputClass}
           />
         </Field>
@@ -749,8 +777,7 @@ function QuoteRequestForm({
             pattern="[0-9+()\s\-]{10,}"
             title="Please enter a valid UK phone number."
             maxLength={40}
-            value={contact.phone}
-            onChange={(event) => update("phone", event.target.value)}
+            defaultValue={saved.phone}
             className={inputClass}
           />
         </Field>
@@ -764,8 +791,7 @@ function QuoteRequestForm({
             autoCapitalize="none"
             spellCheck={false}
             maxLength={200}
-            value={contact.email}
-            onChange={(event) => update("email", event.target.value)}
+            defaultValue={saved.email}
             className={inputClass}
           />
         </Field>
@@ -779,8 +805,7 @@ function QuoteRequestForm({
             autoCapitalize="characters"
             placeholder="e.g. CT17 or Deal"
             maxLength={80}
-            value={contact.postcode}
-            onChange={(event) => update("postcode", event.target.value)}
+            defaultValue={saved.postcode}
             className={inputClass}
           />
         </Field>
@@ -791,8 +816,7 @@ function QuoteRequestForm({
             type="date"
             required
             min={localToday()}
-            value={contact.preferredDate}
-            onChange={(event) => update("preferredDate", event.target.value)}
+            defaultValue={saved.preferredDate}
             className={inputClass}
           />
         </Field>
@@ -804,8 +828,7 @@ function QuoteRequestForm({
               rows={3}
               maxLength={2000}
               placeholder="Access, parking, pets, specific areas to focus on…"
-              value={contact.notes}
-              onChange={(event) => update("notes", event.target.value)}
+              defaultValue={saved.notes}
               className={`${inputClass} resize-y`}
             />
           </Field>
