@@ -112,17 +112,25 @@ export function HomeKentQuoteWizard({
   initialService,
   initialSize,
   initialMode = "start",
+  variant = "page",
+  id,
 }: {
   initialService?: ServiceId;
   initialSize?: SizeId;
   initialMode?: QuoteEntryMode;
+  /** `embedded` is the compact homepage hero card; `page` is the standalone `/quote` layout. */
+  variant?: "page" | "embedded";
+  id?: string;
 }) {
+  const embedded = variant === "embedded";
   const canSkipAhead = Boolean(initialService && initialSize && isValidSizeForService(initialService, initialSize));
   const entryMode: QuoteEntryMode = canSkipAhead ? initialMode : "start";
   const [step, setStep] = useState<Step>(entryMode === "no-photos" ? 2 : entryMode === "photos" ? 1 : 0);
   const [noPhotos, setNoPhotos] = useState(entryMode === "no-photos");
-  const [service, setService] = useState<ServiceId | null>(initialService ?? null);
-  const [size, setSize] = useState<SizeId | null>(canSkipAhead ? (initialSize ?? null) : null);
+  const [service, setService] = useState<ServiceId | null>(initialService ?? (embedded ? "regular" : null));
+  const [size, setSize] = useState<SizeId | null>(
+    canSkipAhead ? (initialSize ?? null) : embedded && !initialService ? "small" : null,
+  );
   const [addons, setAddons] = useState<Addons>(NO_ADDONS);
   const [stepError, setStepError] = useState("");
 
@@ -157,10 +165,10 @@ export function HomeKentQuoteWizard({
     setStep(next);
     setStepError("");
     requestAnimationFrame(() => {
-      rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (!embedded) rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       headingRef.current?.focus({ preventScroll: true });
     });
-  }, []);
+  }, [embedded]);
 
   function chooseService(next: ServiceId) {
     setService(next);
@@ -310,6 +318,8 @@ export function HomeKentQuoteWizard({
     return standardEstimate(service, size, addons);
   }, [service, size, addons]);
 
+  const liveGuide: PricedEstimate | null = instantEstimate;
+
   async function submitQuote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!service || !size || (!noPhotos && !result)) return;
@@ -360,64 +370,87 @@ export function HomeKentQuoteWizard({
   }
 
   return (
-    <div ref={rootRef} className="scroll-mt-52 rounded-2xl sm:scroll-mt-36 border border-homekent-navy/8 bg-white shadow-xl">
-      {step < 3 ? <StepIndicator step={step} photosSkipped={step === 2 && noPhotos} /> : null}
+    <div
+      ref={rootRef}
+      id={id}
+      data-variant={variant}
+      className={`w-full min-w-0 scroll-mt-52 rounded-2xl sm:scroll-mt-36 border border-homekent-navy/8 bg-white shadow-xl ${
+        embedded ? "ring-1 ring-homekent-gold/40" : ""
+      }`}
+    >
+      {step < 3 ? <StepIndicator step={step} photosSkipped={step === 2 && noPhotos} compact={embedded} /> : null}
 
-      <div className="p-5 sm:p-8">
+      <div className={embedded ? "p-3.5 sm:p-4" : "p-5 sm:p-8"}>
         {step === 0 ? (
           <form onSubmit={submitStepOne} noValidate aria-labelledby="hk-step-heading">
-            <StepHeading ref={headingRef}>What would you like cleaned?</StepHeading>
+            {embedded ? (
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-homekent-gold">Instant quote</p>
+            ) : null}
+            <StepHeading ref={headingRef} compact={embedded}>
+              What would you like cleaned?
+            </StepHeading>
 
-            <fieldset className="mt-6">
+            <fieldset className={embedded ? "mt-3" : "mt-6"}>
               <legend className="text-sm font-bold text-homekent-navy">Service</legend>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {SERVICE_IDS.map((id) => (
+              <div className={`mt-2 grid gap-2 ${embedded ? "grid-cols-2" : "mt-3 gap-3 sm:grid-cols-2"}`}>
+                {SERVICE_IDS.map((serviceId) => (
                   <OptionCard
-                    key={id}
+                    key={serviceId}
                     name="service"
-                    value={id}
-                    checked={service === id}
-                    onChange={() => chooseService(id)}
-                    title={SERVICE_LABELS[id]}
-                    detail={SERVICE_BLURBS[id]}
+                    value={serviceId}
+                    checked={service === serviceId}
+                    onChange={() => chooseService(serviceId)}
+                    title={SERVICE_LABELS[serviceId]}
+                    detail={embedded ? undefined : SERVICE_BLURBS[serviceId]}
+                    compact={embedded}
                   />
                 ))}
               </div>
             </fieldset>
 
             {service ? (
-              <fieldset className="mt-8">
+              <fieldset className={embedded ? "mt-3" : "mt-8"}>
                 <legend className="text-sm font-bold text-homekent-navy">Property size</legend>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {sizesForService(service).map((id) => (
+                <div
+                  className={`mt-2 grid gap-2 ${
+                    embedded
+                      ? sizesForService(service).length === 3
+                        ? "grid-cols-2 lg:grid-cols-3"
+                        : "grid-cols-2"
+                      : "mt-3 gap-3 sm:grid-cols-2"
+                  }`}
+                >
+                  {sizesForService(service).map((sizeId) => (
                     <OptionCard
-                      key={id}
+                      key={sizeId}
                       name="size"
-                      value={id}
-                      checked={size === id}
+                      value={sizeId}
+                      checked={size === sizeId}
                       onChange={() => {
-                        setSize(id);
+                        setSize(sizeId);
                         setStepError("");
                       }}
-                      title={SIZE_LABELS[id]}
-                      detail={`From ${formatGbp(basePriceFor(service, id))}`}
+                      title={SIZE_LABELS[sizeId]}
+                      detail={embedded ? undefined : `From ${formatGbp(basePriceFor(service, sizeId))}`}
+                      compact={embedded}
                     />
                   ))}
                 </div>
               </fieldset>
             ) : null}
 
-            <fieldset className="mt-8">
+            <fieldset className={embedded ? "mt-3" : "mt-8"}>
               <legend className="text-sm font-bold text-homekent-navy">
                 Extras <span className="font-normal text-homekent-muted">(optional)</span>
               </legend>
-              <div className="mt-3 space-y-2">
+              <div className={`${embedded ? "mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2" : "mt-3 space-y-2"}`}>
                 <AddonCheckbox
                   id="oven"
                   label={ADDON_LABELS.oven}
                   price={`+${formatGbp(ADDON_PRICES.oven)}`}
                   checked={addons.oven}
                   onChange={(checked) => updateAddons({ oven: checked })}
+                  compact={embedded}
                 />
                 <div className="rounded-lg border border-homekent-navy/10">
                   <AddonCheckbox
@@ -427,6 +460,7 @@ export function HomeKentQuoteWizard({
                     checked={addons.linen}
                     onChange={(checked) => updateAddons({ linen: checked, linenBeds: addons.linenBeds || 1 })}
                     bare
+                    compact={embedded}
                   />
                   {addons.linen ? (
                     <div className="flex items-center gap-3 border-t border-homekent-navy/10 px-4 py-3">
@@ -455,6 +489,7 @@ export function HomeKentQuoteWizard({
                   price={`+${formatGbp(ADDON_PRICES.fridge)}`}
                   checked={addons.fridge}
                   onChange={(checked) => updateAddons({ fridge: checked })}
+                  compact={embedded}
                 />
                 <AddonCheckbox
                   id="sameDay"
@@ -462,32 +497,57 @@ export function HomeKentQuoteWizard({
                   price={`+${formatGbp(ADDON_PRICES.sameDay)}`}
                   checked={addons.sameDay}
                   onChange={(checked) => updateAddons({ sameDay: checked })}
+                  compact={embedded}
                 />
               </div>
             </fieldset>
 
+            {embedded && liveGuide ? (
+              <div className="mt-3 rounded-xl bg-homekent-navy px-4 py-2.5 text-white" aria-live="polite">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-homekent-gold">Standard guide price</p>
+                <p className="font-serif text-2xl font-bold">
+                  {formatGbp(liveGuide.min)} – {formatGbp(liveGuide.max)}
+                </p>
+                <p className="text-xs text-white/75">
+                  About {formatHours(liveGuide.hours)} · standard condition
+                  {liveGuide.addonsTotal > 0 ? " · including extras" : ""}
+                </p>
+              </div>
+            ) : null}
+
             <ErrorMessage message={stepError} />
 
-            <div className="mt-8 border-t border-homekent-navy/10 pt-6">
-              <div className="flex flex-col gap-3 sm:flex-row-reverse sm:items-center sm:justify-start">
-                <button type="submit" className={`${primaryButton} w-full sm:w-auto`}>
+            <div className={`border-t border-homekent-navy/10 ${embedded ? "mt-3 pt-3" : "mt-8 pt-6"}`}>
+              <div className={`flex flex-col gap-2 ${embedded ? "" : "gap-3 sm:flex-row-reverse sm:items-center sm:justify-start"}`}>
+                <button
+                  type="submit"
+                  className={`${primaryButton} w-full ${embedded ? "min-h-11 py-2.5" : "sm:w-auto"}`}
+                >
                   Next: Add photos (recommended)
                 </button>
-                <button type="button" onClick={showNoPhotoEstimate} className={`${secondaryButton} w-full sm:w-auto`}>
+                <button
+                  type="button"
+                  onClick={showNoPhotoEstimate}
+                  className={`${secondaryButton} w-full ${embedded ? "min-h-11 py-2.5" : "sm:w-auto"}`}
+                >
                   Get instant estimate without photos
                 </button>
               </div>
-              <p className="mt-3 text-xs leading-relaxed text-homekent-muted sm:text-right">
-                Photos give the most accurate price. Without them, we&apos;ll show a standard-condition guide price
-                straight away.
-              </p>
+              {embedded ? null : (
+                <p className="mt-3 text-xs leading-relaxed text-homekent-muted sm:text-right">
+                  Photos give the most accurate price. Without them, we&apos;ll show a standard-condition guide price
+                  straight away.
+                </p>
+              )}
             </div>
           </form>
         ) : null}
 
         {step === 1 ? (
           <section aria-labelledby="hk-step-heading">
-            <StepHeading ref={headingRef}>Add photos of your property</StepHeading>
+            <StepHeading ref={headingRef} compact={embedded}>
+              Add photos of your property
+            </StepHeading>
             <p className="mt-2 text-sm leading-relaxed text-homekent-muted">
               Add {MIN_PHOTOS}–{MAX_PHOTOS} clear photos of the main areas — kitchen, bathroom(s), living
               room and a bedroom work best. Good light helps us give a more accurate estimate.
@@ -543,22 +603,35 @@ export function HomeKentQuoteWizard({
                 ))}
               </ul>
             ) : (
-              <div className="mt-3 rounded-lg border-2 border-dashed border-homekent-navy/15 px-4 py-8 text-center text-sm text-homekent-muted">
+              <div
+                className={`mt-3 rounded-lg border-2 border-dashed border-homekent-navy/15 px-4 text-center text-sm text-homekent-muted ${
+                  embedded ? "py-5" : "py-8"
+                }`}
+              >
                 No photos yet. Your photos are only used to prepare your quote.
               </div>
             )}
 
             <ErrorMessage message={photoError || estimateError} />
 
-            <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <button type="button" onClick={() => goTo(0)} disabled={estimating} className={secondaryButton}>
+            <div
+              className={`mt-5 flex flex-col-reverse gap-2 ${
+                embedded ? "" : "mt-8 gap-3 sm:flex-row sm:items-center sm:justify-between"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => goTo(0)}
+                disabled={estimating}
+                className={`${secondaryButton} ${embedded ? "w-full" : ""}`}
+              >
                 Back
               </button>
               <button
                 type="button"
                 onClick={() => requestEstimate()}
                 disabled={estimating || processing > 0}
-                className={primaryButton}
+                className={`${primaryButton} ${embedded ? "w-full" : ""}`}
               >
                 {estimating ? (
                   <>
@@ -569,13 +642,17 @@ export function HomeKentQuoteWizard({
                 )}
               </button>
             </div>
-            <div className="mt-6 rounded-xl border border-homekent-navy/10 bg-homekent-cream px-4 py-4 text-center">
+            <div
+              className={`rounded-xl border border-homekent-navy/10 bg-homekent-cream px-4 text-center ${
+                embedded ? "mt-4 py-3" : "mt-6 py-4"
+              }`}
+            >
               <p className="text-sm text-homekent-muted">Prefer not to send photos?</p>
               <button
                 type="button"
                 onClick={showNoPhotoEstimate}
                 disabled={estimating || processing > 0}
-                className={`${secondaryButton} mt-3 w-full bg-white sm:w-auto`}
+                className={`${secondaryButton} mt-3 w-full bg-white ${embedded ? "" : "sm:w-auto"}`}
               >
                 Skip photos &amp; see standard guide price
               </button>
@@ -585,11 +662,15 @@ export function HomeKentQuoteWizard({
 
         {step === 2 && noPhotos && instantEstimate ? (
           <section aria-labelledby="hk-step-heading">
-            <StepHeading ref={headingRef}>Your instant guide estimate</StepHeading>
+            <StepHeading ref={headingRef} compact={embedded}>
+              Your instant guide estimate
+            </StepHeading>
 
             <div
               role="note"
-              className="mt-5 flex flex-col gap-3 rounded-xl border border-homekent-gold/50 bg-homekent-gold/10 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+              className={`mt-4 flex flex-col gap-3 rounded-xl border border-homekent-gold/50 bg-homekent-gold/10 p-4 ${
+                embedded ? "" : "sm:flex-row sm:items-center sm:justify-between sm:p-5"
+              }`}
             >
               <div>
                 <p className="text-sm font-bold text-homekent-navy">Standard-condition guide estimate (no photos added)</p>
@@ -609,7 +690,7 @@ export function HomeKentQuoteWizard({
             </div>
 
             <div className="mt-5">
-              <GuidePriceCard estimate={instantEstimate} label="Standard guide price" />
+              <GuidePriceCard estimate={instantEstimate} label="Standard guide price" compact={embedded} />
             </div>
 
             <p className="mt-5 rounded-lg bg-homekent-cream px-4 py-3 text-xs leading-relaxed text-homekent-muted">
@@ -624,17 +705,18 @@ export function HomeKentQuoteWizard({
               onBack={() => goTo(0)}
               submitting={submitting}
               submitError={submitError}
+              compact={embedded}
             />
           </section>
         ) : null}
 
         {step === 2 && !noPhotos && result && estimate ? (
           <section aria-labelledby="hk-step-heading">
-            <StepHeading ref={headingRef}>
+            <StepHeading ref={headingRef} compact={embedded}>
               {estimate.kind === "priced" ? "Your guide estimate" : "We'll prepare a personal quote"}
             </StepHeading>
 
-            <EstimatePanel estimate={estimate} result={result} />
+            <EstimatePanel estimate={estimate} result={result} compact={embedded} />
 
             {result.source === "ai" ? (
               <SuggestedExtras
@@ -656,6 +738,7 @@ export function HomeKentQuoteWizard({
               onBack={() => goTo(1)}
               submitting={submitting}
               submitError={submitError}
+              compact={embedded}
             />
           </section>
         ) : null}
@@ -719,12 +802,14 @@ function QuoteRequestForm({
   onBack,
   submitting,
   submitError,
+  compact,
 }: {
   contactRef: { current: ContactDraft };
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onBack: () => void;
   submitting: boolean;
   submitError: string;
+  compact?: boolean;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const saved = contactRef.current;
@@ -747,13 +832,13 @@ function QuoteRequestForm({
       onInput={remember}
       onChange={remember}
       noValidate
-      className="mt-8 border-t border-homekent-navy/10 pt-6"
+      className={`border-t border-homekent-navy/10 ${compact ? "mt-5 pt-4" : "mt-8 pt-6"}`}
     >
       <h3 className="font-serif text-xl font-bold text-homekent-navy">Send your quote request</h3>
       <p className="mt-1 text-sm text-homekent-muted">
         We&apos;ll review your details and get back to you to confirm the price and organise a date.
       </p>
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className={`mt-4 grid gap-3 ${compact ? "" : "sm:grid-cols-2 sm:gap-4"}`}>
         <Field id="hk-q-name" label="Full name">
           <input
             id="hk-q-name"
@@ -820,7 +905,7 @@ function QuoteRequestForm({
             className={inputClass}
           />
         </Field>
-        <div className="sm:col-span-2">
+        <div className={compact ? "" : "sm:col-span-2"}>
           <Field id="hk-q-notes" label="Anything else we should know?" optional>
             <textarea
               id="hk-q-notes"
@@ -837,11 +922,11 @@ function QuoteRequestForm({
 
       <ErrorMessage message={submitError} />
 
-      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <button type="button" onClick={onBack} disabled={submitting} className={secondaryButton}>
+      <div className={`mt-5 flex flex-col-reverse gap-2 ${compact ? "" : "gap-3 sm:flex-row sm:items-center sm:justify-between"}`}>
+        <button type="button" onClick={onBack} disabled={submitting} className={`${secondaryButton} ${compact ? "w-full" : ""}`}>
           Back
         </button>
-        <button type="submit" disabled={submitting} className={primaryButton}>
+        <button type="submit" disabled={submitting} className={`${primaryButton} ${compact ? "w-full" : ""}`}>
           {submitting ? (
             <>
               <Spinner /> Sending…
@@ -855,9 +940,20 @@ function QuoteRequestForm({
   );
 }
 
-function StepIndicator({ step, photosSkipped }: { step: Step; photosSkipped: boolean }) {
+function StepIndicator({
+  step,
+  photosSkipped,
+  compact,
+}: {
+  step: Step;
+  photosSkipped: boolean;
+  compact?: boolean;
+}) {
   return (
-    <ol className="flex border-b border-homekent-navy/10 text-xs font-semibold sm:text-sm" aria-label="Quote progress">
+    <ol
+      className={`flex border-b border-homekent-navy/10 font-semibold ${compact ? "text-[11px]" : "text-xs sm:text-sm"}`}
+      aria-label="Quote progress"
+    >
       {STEPS.map((stepLabel, index) => {
         const skipped = photosSkipped && index === 1;
         const label = skipped ? "Photos skipped" : stepLabel;
@@ -866,7 +962,7 @@ function StepIndicator({ step, photosSkipped }: { step: Step; photosSkipped: boo
           <li
             key={stepLabel}
             aria-current={state === "current" ? "step" : undefined}
-            className={`flex flex-1 items-center justify-center gap-2 px-2 py-3 ${
+            className={`flex flex-1 items-center justify-center gap-1.5 px-1.5 ${compact ? "py-1.5" : "gap-2 px-2 py-3"} ${
               state === "current"
                 ? "border-b-2 border-homekent-gold text-homekent-navy"
                 : state === "done"
@@ -893,17 +989,21 @@ function StepHeading({
   children,
   ref,
   centered,
+  compact,
 }: {
   children: React.ReactNode;
   ref: React.Ref<HTMLHeadingElement>;
   centered?: boolean;
+  compact?: boolean;
 }) {
   return (
     <h2
       id="hk-step-heading"
       ref={ref}
       tabIndex={-1}
-      className={`font-serif text-2xl font-bold text-homekent-navy outline-none sm:text-3xl ${centered ? "mt-4" : ""}`}
+      className={`font-serif font-bold text-homekent-navy outline-none ${
+        compact ? "text-xl" : "text-2xl sm:text-3xl"
+      } ${centered ? "mt-4" : ""}`}
     >
       {children}
     </h2>
@@ -916,7 +1016,8 @@ function OptionCard(props: {
   checked: boolean;
   onChange: () => void;
   title: string;
-  detail: string;
+  detail?: string;
+  compact?: boolean;
 }) {
   const id = `hk-${props.name}-${props.value}`;
   return (
@@ -932,19 +1033,21 @@ function OptionCard(props: {
       />
       <label
         htmlFor={id}
-        className="flex min-h-16 cursor-pointer items-start gap-3 rounded-xl border-2 border-homekent-navy/10 bg-white px-4 py-3 transition hover:border-homekent-gold/60 peer-checked:border-homekent-gold peer-checked:bg-homekent-gold/10 peer-focus-visible:ring-2 peer-focus-visible:ring-homekent-navy peer-focus-visible:ring-offset-2"
+        className={`flex cursor-pointer items-start rounded-xl border-2 border-homekent-navy/10 bg-white transition hover:border-homekent-gold/60 peer-checked:border-homekent-gold peer-checked:bg-homekent-gold/10 peer-focus-visible:ring-2 peer-focus-visible:ring-homekent-navy peer-focus-visible:ring-offset-2 ${
+          props.compact ? "min-h-10 items-center gap-2 px-2.5 py-1.5" : "min-h-16 gap-3 px-4 py-3"
+        }`}
       >
         <span
           aria-hidden
-          className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
-            props.checked ? "border-homekent-gold" : "border-homekent-navy/30"
-          }`}
+          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+            props.compact ? "" : "mt-1"
+          } ${props.checked ? "border-homekent-gold" : "border-homekent-navy/30"}`}
         >
           {props.checked ? <span className="h-2 w-2 rounded-full bg-homekent-gold" /> : null}
         </span>
         <span>
-          <span className="block font-semibold text-homekent-navy">{props.title}</span>
-          <span className="block text-sm text-homekent-muted">{props.detail}</span>
+          <span className={`block font-semibold text-homekent-navy ${props.compact ? "text-[13px] leading-snug" : ""}`}>{props.title}</span>
+          {props.detail ? <span className="block text-sm text-homekent-muted">{props.detail}</span> : null}
         </span>
       </label>
     </div>
@@ -958,13 +1061,14 @@ function AddonCheckbox(props: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   bare?: boolean;
+  compact?: boolean;
 }) {
   return (
     <label
       htmlFor={`hk-addon-${props.id}`}
-      className={`flex min-h-12 cursor-pointer items-center gap-3 px-4 py-3 ${
-        props.bare ? "" : "rounded-lg border border-homekent-navy/10"
-      }`}
+      className={`flex cursor-pointer items-center gap-3 ${
+        props.compact ? "min-h-10 px-3 py-2" : "min-h-12 px-4 py-3"
+      } ${props.bare ? "" : "rounded-lg border border-homekent-navy/10"}`}
     >
       <input
         id={`hk-addon-${props.id}`}
@@ -1025,14 +1129,22 @@ function PhotoPicker(props: {
   );
 }
 
-function EstimatePanel({ estimate, result }: { estimate: Estimate; result: EstimateResult }) {
+function EstimatePanel({
+  estimate,
+  result,
+  compact,
+}: {
+  estimate: Estimate;
+  result: EstimateResult;
+  compact?: boolean;
+}) {
   const notice = sourceNotice(result.source);
   const { assessment } = result;
 
   return (
     <div className="mt-5 space-y-5">
       {estimate.kind === "priced" ? (
-        <GuidePriceCard estimate={estimate} label="Guide price" />
+        <GuidePriceCard estimate={estimate} label="Guide price" compact={compact} />
       ) : (
         <div className="rounded-xl border-2 border-homekent-gold/50 bg-homekent-gold/10 p-5 sm:p-6">
           <p className="font-semibold text-homekent-navy">An individual quote is needed for this job</p>
@@ -1074,11 +1186,19 @@ function EstimatePanel({ estimate, result }: { estimate: Estimate; result: Estim
   );
 }
 
-function GuidePriceCard({ estimate, label }: { estimate: PricedEstimate; label: string }) {
+function GuidePriceCard({
+  estimate,
+  label,
+  compact,
+}: {
+  estimate: PricedEstimate;
+  label: string;
+  compact?: boolean;
+}) {
   return (
-    <div className="rounded-xl bg-homekent-navy p-5 text-white sm:p-6">
+    <div className={`rounded-xl bg-homekent-navy text-white ${compact ? "p-4" : "p-5 sm:p-6"}`}>
       <p className="text-xs font-bold uppercase tracking-wider text-homekent-gold">{label}</p>
-      <p className="mt-1 font-serif text-4xl font-bold sm:text-5xl">
+      <p className={`mt-1 font-serif font-bold ${compact ? "text-3xl" : "text-4xl sm:text-5xl"}`}>
         {formatGbp(estimate.min)} – {formatGbp(estimate.max)}
       </p>
       <p className="mt-2 text-sm text-white/80">Estimated time: about {formatHours(estimate.hours)} of cleaning</p>

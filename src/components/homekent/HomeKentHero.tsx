@@ -1,11 +1,10 @@
-import { HomeKentHeroCalculator } from "@/components/homekent/HomeKentHeroCalculator";
+import { HomeKentQuoteWizard } from "@/components/homekent/HomeKentQuoteWizard";
 import {
   HOMEKENT_EMAIL,
   HOMEKENT_PHONE,
   HOMEKENT_SEO_LINE,
   homekentTelHref,
 } from "@/lib/homekent/brand";
-import { hkPath } from "@/lib/homekent/paths";
 import Image from "next/image";
 
 const TRUST_BADGES = [
@@ -15,7 +14,6 @@ const TRUST_BADGES = [
 ] as const;
 
 export async function HomeKentHero() {
-  const quote = await hkPath("/quote");
   return (
     <section className="relative overflow-hidden">
       <div className="absolute inset-0">
@@ -30,7 +28,7 @@ export async function HomeKentHero() {
         <div className="absolute inset-0 bg-gradient-to-r from-white/97 via-white/90 to-white/60" />
       </div>
 
-      <div className="relative mx-auto grid max-w-6xl gap-x-12 gap-y-5 px-4 py-5 sm:px-6 sm:py-12 lg:grid-cols-[1fr_26rem] lg:items-center lg:py-10">
+      <div className="relative mx-auto grid max-w-6xl gap-x-10 gap-y-5 px-4 py-5 sm:px-6 sm:py-8 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,32rem)] lg:items-start lg:py-6">
         <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
           <p className="hidden text-xs font-bold uppercase tracking-[0.18em] text-homekent-gold sm:block">
             Instant cleaning prices · Dover &amp; East Kent
@@ -46,8 +44,8 @@ export async function HomeKentHero() {
           </p>
         </div>
 
-        <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <HomeKentHeroCalculator quotePath={quote} id="quote" />
+        <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <HomeKentQuoteWizard variant="embedded" id="quote" />
         </div>
 
         <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
