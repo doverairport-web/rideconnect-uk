@@ -60,6 +60,7 @@ export async function POST(request: Request) {
     service: form.get("service"),
     size: form.get("size"),
     addons: form.get("addons") ?? undefined,
+    frequency: form.get("frequency") ?? undefined,
   });
   if (!parsed.ok) return fail(400, parsed.error);
   const { selection } = parsed;

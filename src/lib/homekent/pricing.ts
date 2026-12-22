@@ -21,6 +21,11 @@ export type ConditionLevel = (typeof CONDITION_LEVELS)[number];
 export const ADDON_IDS = ["oven", "linen", "fridge", "sameDay"] as const;
 export type AddonId = (typeof ADDON_IDS)[number];
 
+/** Cleaning frequency applies only to Regular cleaning. */
+export const FREQUENCY_IDS = ["weekly", "fortnightly", "one_off"] as const;
+export type FrequencyId = (typeof FREQUENCY_IDS)[number];
+export const DEFAULT_FREQUENCY: FrequencyId = "one_off";
+
 export const MAX_LINEN_BEDS = 10;
 
 export type AddonSelection = {
@@ -112,6 +117,25 @@ export const ADDON_LABELS: Record<AddonId, string> = {
   sameDay: "Same-day / urgent",
 };
 
+export const FREQUENCY_LABELS: Record<FrequencyId, string> = {
+  weekly: "Weekly",
+  fortnightly: "Fortnightly",
+  one_off: "One-off",
+};
+
+/** Discount applied to the regular cleaning base price only. */
+export const FREQUENCY_DISCOUNTS: Record<FrequencyId, number> = {
+  weekly: 0.15,
+  fortnightly: 0.1,
+  one_off: 0,
+};
+
+export const FREQUENCY_BADGES: Record<FrequencyId, string | null> = {
+  weekly: "Save 15%",
+  fortnightly: "Save 10%",
+  one_off: null,
+};
+
 export const RANGE_SPREAD = 0.1;
 
 export type PricingInput = {
@@ -119,6 +143,8 @@ export type PricingInput = {
   size: SizeId;
   conditionLevel: ConditionLevel;
   addons?: AddonSelection;
+  /** Ignored unless the service is Regular cleaning. Defaults to one-off. */
+  frequency?: FrequencyId | string | null;
   /** AI or staff flag forcing manual review regardless of level. */
   needsManualQuote?: boolean;
 };
@@ -135,6 +161,9 @@ export type PricedEstimate = {
   conditionLevel: Exclude<ConditionLevel, 4>;
   multiplier: number;
   basePrice: number;
+  /** Present only for Regular cleaning. */
+  frequency?: FrequencyId;
+  frequencyDiscount: number;
   conditionAdjustment: number;
   addonsTotal: number;
   midpoint: number;
@@ -150,6 +179,7 @@ export type ManualEstimate = {
   size: SizeId;
   conditionLevel: ConditionLevel;
   basePrice: number;
+  frequency?: FrequencyId;
   reason: string;
 };
 
@@ -159,6 +189,31 @@ export class PricingError extends Error {}
 
 export function isServiceId(value: unknown): value is ServiceId {
   return typeof value === "string" && (SERVICE_IDS as readonly string[]).includes(value);
+}
+
+export function isFrequencyId(value: unknown): value is FrequencyId {
+  return typeof value === "string" && (FREQUENCY_IDS as readonly string[]).includes(value);
+}
+
+/** Frequency is only meaningful for Regular cleaning; other services ignore it. */
+export function resolveFrequency(service: ServiceId, frequency: unknown): FrequencyId | undefined {
+  if (service !== "regular") return undefined;
+  return isFrequencyId(frequency) ? frequency : DEFAULT_FREQUENCY;
+}
+
+export function frequencyDiscountLabel(frequency: FrequencyId): string {
+  const percent = Math.round(FREQUENCY_DISCOUNTS[frequency] * 100);
+  return `${FREQUENCY_LABELS[frequency]} discount (−${percent}%)`;
+}
+
+export function formatFrequencyForOffice(frequency: FrequencyId): string {
+  if (frequency === "weekly") return "Weekly (−15% off regular clean)";
+  if (frequency === "fortnightly") return "Fortnightly (−10% off regular clean)";
+  return "One-off";
+}
+
+export function isRecurringFrequency(frequency: FrequencyId | undefined): frequency is "weekly" | "fortnightly" {
+  return frequency === "weekly" || frequency === "fortnightly";
 }
 
 export function isConditionLevel(value: unknown): value is ConditionLevel {
@@ -248,6 +303,10 @@ export function calculateEstimate(input: PricingInput): Estimate {
     throw new PricingError(`Unknown condition level "${String(conditionLevel)}".`);
   }
   const basePrice = basePriceFor(service, size);
+  const frequency = resolveFrequency(service, input.frequency);
+  const discountRate = frequency ? FREQUENCY_DISCOUNTS[frequency] : 0;
+  const frequencyDiscount = roundMoney(basePrice * discountRate);
+  const discountedBase = roundMoney(basePrice - frequencyDiscount);
 
   if (conditionLevel === 4 || input.needsManualQuote) {
     return {
@@ -256,6 +315,7 @@ export function calculateEstimate(input: PricingInput): Estimate {
       size,
       conditionLevel,
       basePrice,
+      ...(frequency ? { frequency } : {}),
       reason:
         conditionLevel === 4
           ? "The photos suggest an extreme or specialist clean (or the photos were unclear), so a member of our team needs to review them before pricing."
@@ -264,8 +324,8 @@ export function calculateEstimate(input: PricingInput): Estimate {
   }
 
   const multiplier = CONDITION_MULTIPLIERS[conditionLevel];
-  const adjustedBase = roundMoney(basePrice * multiplier);
-  const conditionAdjustment = roundMoney(adjustedBase - basePrice);
+  const adjustedBase = roundMoney(discountedBase * multiplier);
+  const conditionAdjustment = roundMoney(adjustedBase - discountedBase);
   const extras = addonLines(input.addons);
   const addonsTotal = extras.reduce((sum, line) => sum + line.amount, 0);
   const midpoint = roundMoney(adjustedBase + addonsTotal);
@@ -273,6 +333,12 @@ export function calculateEstimate(input: PricingInput): Estimate {
   const breakdown: BreakdownLine[] = [
     { label: `${SERVICE_LABELS[service]} — ${SIZE_LABELS[size]}`, amount: basePrice },
   ];
+  if (frequency && frequencyDiscount > 0) {
+    breakdown.push({
+      label: frequencyDiscountLabel(frequency),
+      amount: -frequencyDiscount,
+    });
+  }
   if (conditionAdjustment > 0) {
     breakdown.push({
       label: `${CONDITION_LABELS[conditionLevel]} condition (×${multiplier})`,
@@ -288,6 +354,8 @@ export function calculateEstimate(input: PricingInput): Estimate {
     conditionLevel,
     multiplier,
     basePrice,
+    ...(frequency ? { frequency } : {}),
+    frequencyDiscount,
     conditionAdjustment,
     addonsTotal,
     midpoint,
@@ -299,14 +367,21 @@ export function calculateEstimate(input: PricingInput): Estimate {
 }
 
 /** Level 1 (1.0×) guide used whenever there are no photos to assess. */
-export function standardEstimate(service: ServiceId, size: SizeId, addons?: AddonSelection): PricedEstimate {
-  const estimate = calculateEstimate({ service, size, addons, conditionLevel: 1 });
+export function standardEstimate(
+  service: ServiceId,
+  size: SizeId,
+  addons?: AddonSelection,
+  frequency?: FrequencyId | string | null,
+): PricedEstimate {
+  const estimate = calculateEstimate({ service, size, addons, frequency, conditionLevel: 1 });
   if (estimate.kind !== "priced") throw new PricingError("Standard estimates are always priced.");
   return estimate;
 }
 
 export function formatGbp(amount: number): string {
-  return Number.isInteger(amount) ? `£${amount}` : `£${amount.toFixed(2)}`;
+  const absolute = Math.abs(amount);
+  const formatted = Number.isInteger(absolute) ? `£${absolute}` : `£${absolute.toFixed(2)}`;
+  return amount < 0 ? `−${formatted}` : formatted;
 }
 
 export function formatHours(hours: number): string {

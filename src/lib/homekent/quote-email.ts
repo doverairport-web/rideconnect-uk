@@ -3,6 +3,7 @@ import { formatUkDate, type QuoteRecord } from "@/lib/homekent/estimate-record";
 import {
   ADDON_LABELS,
   CONDITION_LABELS,
+  formatFrequencyForOffice,
   formatGbp,
   formatHours,
   SERVICE_LABELS,
@@ -75,6 +76,9 @@ export function buildQuoteEmail(
   if (contact.notes) lines.push(`Notes: ${contact.notes}`);
 
   lines.push("", "JOB", `Service: ${service}`, `Property: ${size}`);
+  if (selection.service === "regular") {
+    lines.push(`Frequency: ${formatFrequencyForOffice(selection.frequency ?? "one_off")}`);
+  }
   const extras = (Object.keys(ADDON_LABELS) as Array<keyof typeof ADDON_LABELS>)
     .filter((id) => selection.addons[id])
     .map((id) => (id === "linen" ? `${ADDON_LABELS.linen} × ${selection.addons.linenBeds}` : ADDON_LABELS[id]));

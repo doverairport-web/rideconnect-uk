@@ -3,8 +3,10 @@ import {
   isServiceId,
   isValidSizeForService,
   normaliseAddons,
+  resolveFrequency,
   type AddonSelection,
   type Estimate,
+  type FrequencyId,
   type ServiceId,
   type SizeId,
 } from "@/lib/homekent/pricing";
@@ -14,6 +16,8 @@ export type QuoteSelection = {
   service: ServiceId;
   size: SizeId;
   addons: Required<AddonSelection>;
+  /** Present only for Regular cleaning. */
+  frequency?: FrequencyId;
 };
 
 /** Persisted as estimate.json next to the photos. */
@@ -55,6 +59,7 @@ export function parseSelection(input: {
   service?: unknown;
   size?: unknown;
   addons?: unknown;
+  frequency?: unknown;
 }): { ok: true; selection: QuoteSelection } | { ok: false; error: string } {
   if (!isServiceId(input.service)) {
     return { ok: false, error: "Please choose a cleaning service." };
@@ -73,12 +78,14 @@ export function parseSelection(input: {
   if (addons !== undefined && addons !== null && typeof addons !== "object") {
     return { ok: false, error: "We couldn't read your extras. Please try again." };
   }
+  const frequency = resolveFrequency(input.service, input.frequency);
   return {
     ok: true,
     selection: {
       service: input.service,
       size: input.size,
       addons: normaliseAddons((addons ?? undefined) as AddonSelection | undefined),
+      ...(frequency ? { frequency } : {}),
     },
   };
 }
@@ -98,6 +105,7 @@ export function estimateFor(selection: QuoteSelection, assessment: VisionAssessm
     service: selection.service,
     size: selection.size,
     addons: selection.addons,
+    frequency: selection.frequency,
     conditionLevel: assessment.conditionLevel,
     needsManualQuote: assessment.needsManualQuote,
   });

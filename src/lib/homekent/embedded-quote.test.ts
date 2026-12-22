@@ -29,6 +29,7 @@ describe("homepage hero quote wizard", () => {
     expect(quotePage).toContain("initialService={entry.service}");
     expect(quotePage).toContain("initialSize={entry.size}");
     expect(quotePage).toContain("initialMode={entry.mode}");
+    expect(quotePage).toContain("initialFrequency={entry.frequency}");
     expect(quotePage).not.toContain('variant="embedded"');
   });
 
@@ -45,12 +46,28 @@ describe("homepage hero quote wizard", () => {
     expect(wizard).toContain("standardEstimate");
   });
 
+  it("shows cleaning frequency pills for regular cleaning on both wizard layouts", () => {
+    expect(wizard).toContain("Cleaning frequency");
+    expect(wizard).toContain("FREQUENCY_IDS.map");
+    expect(wizard).toContain("FREQUENCY_BADGES");
+    expect(wizard).toContain("FREQUENCY_LABELS");
+    expect(wizard).not.toContain("Bi-weekly");
+    expect(wizard).not.toContain("Biweekly");
+    expect(wizard).toContain('service === "regular"');
+    expect(wizard).toContain("DEFAULT_FREQUENCY");
+    expect(wizard).toContain("per visit");
+    expect(wizard).toContain('body.set("frequency", frequency)');
+    expect(wizard).toContain('frequency: service === "regular" ? frequency : undefined');
+  });
+
   it("shows a live standard guide price on the embedded homepage step only", () => {
     expect(wizard).toContain("{embedded && liveGuide ? (");
     expect(wizard).toContain('initialService ?? (embedded ? "regular" : null)');
     expect(wizard).toContain('embedded && !initialService ? "small" : null');
     const regular = standardEstimate("regular", "small");
     expect([regular.min, regular.max, regular.hours]).toEqual([60, 75, 3]);
+    const weekly = standardEstimate("regular", "small", undefined, "weekly");
+    expect([weekly.min, weekly.max, weekly.midpoint]).toEqual([50, 60, 56.1]);
   });
 
   it("keeps contact details in a ref so photo and no-photo steps can restore them", () => {

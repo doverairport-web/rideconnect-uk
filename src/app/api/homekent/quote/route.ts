@@ -45,6 +45,7 @@ type PhotoQuoteBody = {
   service?: unknown;
   size?: unknown;
   addons?: unknown;
+  frequency?: unknown;
   name?: unknown;
   email?: unknown;
   phone?: unknown;
@@ -88,7 +89,12 @@ async function handlePhotoQuote(body: PhotoQuoteBody) {
   const selectionResult =
     body.service === undefined
       ? ({ ok: true, selection: stored.selection } as const)
-      : parseSelection({ service: body.service, size: body.size, addons: body.addons });
+      : parseSelection({
+          service: body.service,
+          size: body.size,
+          addons: body.addons,
+          frequency: body.frequency,
+        });
   if (!selectionResult.ok) {
     return NextResponse.json({ ok: false, error: selectionResult.error }, { status: 400 });
   }
@@ -112,7 +118,12 @@ async function handleNoPhotoQuote(body: NoPhotoQuoteBody) {
   }
   const id = body.requestId;
 
-  const selectionResult = parseSelection({ service: body.service, size: body.size, addons: body.addons });
+  const selectionResult = parseSelection({
+    service: body.service,
+    size: body.size,
+    addons: body.addons,
+    frequency: body.frequency,
+  });
   if (!selectionResult.ok) {
     return NextResponse.json({ ok: false, error: selectionResult.error }, { status: 400 });
   }
