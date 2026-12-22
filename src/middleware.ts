@@ -52,7 +52,7 @@ const SITES: SiteConfig[] = [
     isHost: isHomeKentHost,
     wwwHost: "www.homekent.co.uk",
     basePath: "/homekent",
-    publicPaths: new Set(["/", "/contact", "/privacy"]),
+    publicPaths: new Set(["/", "/contact", "/privacy", "/quote"]),
     publicPrefixes: ["/services"],
     passthroughPrefixes: NETWORK_PASSTHROUGH,
   },

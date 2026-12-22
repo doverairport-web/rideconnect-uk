@@ -1,0 +1,967 @@
+"use client";
+
+import { HOMEKENT_EMAIL, HOMEKENT_PHONE, homekentTelHref } from "@/lib/homekent/brand";
+import { compressPhoto, PhotoReadError } from "@/lib/homekent/compress-image";
+import {
+  ADDON_LABELS,
+  ADDON_PRICES,
+  basePriceFor,
+  calculateEstimate,
+  CONDITION_LABELS,
+  formatGbp,
+  formatHours,
+  isValidSizeForService,
+  MAX_LINEN_BEDS,
+  normaliseAddons,
+  SERVICE_IDS,
+  SERVICE_LABELS,
+  SIZE_LABELS,
+  sizesForService,
+  type AddonSelection,
+  type Estimate,
+  type ServiceId,
+  type SizeId,
+} from "@/lib/homekent/pricing";
+import type { AssessmentSource, VisionAssessment } from "@/lib/homekent/vision";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+const MAX_PHOTOS = 8;
+const MIN_PHOTOS = 2;
+
+const SERVICE_BLURBS: Record<ServiceId, string> = {
+  regular: "Weekly or fortnightly home cleaning",
+  deep: "Top-to-bottom one-off clean",
+  airbnb: "Guest-ready changeover between stays",
+  eot: "Move-out clean for tenants and landlords",
+  holiday: "Care visits for second homes and holiday lets",
+};
+
+const STEPS = ["Your clean", "Photos", "Your estimate"] as const;
+
+type Step = 0 | 1 | 2 | 3;
+
+type Photo = { id: string; blob: Blob; url: string };
+
+type EstimateResult = {
+  estimateId: string;
+  source: AssessmentSource;
+  assessment: VisionAssessment;
+  photoCount: number;
+  photosVersion: number;
+};
+
+type Addons = Required<AddonSelection>;
+
+const NO_ADDONS: Addons = normaliseAddons(undefined);
+
+const inputClass =
+  "w-full rounded-lg border border-homekent-navy/25 bg-white px-4 py-3 text-base text-homekent-navy placeholder:text-homekent-muted/70 focus:border-homekent-gold focus:outline-none focus:ring-2 focus:ring-homekent-gold/40";
+
+const primaryButton =
+  "inline-flex min-h-12 items-center justify-center rounded-lg bg-homekent-gold px-6 py-3 text-sm font-bold uppercase tracking-wide text-homekent-navy shadow-sm transition hover:bg-homekent-gold-light focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-homekent-navy disabled:cursor-not-allowed disabled:opacity-60";
+
+const secondaryButton =
+  "inline-flex min-h-12 items-center justify-center rounded-lg border-2 border-homekent-navy/80 px-5 py-3 text-sm font-bold uppercase tracking-wide text-homekent-navy transition hover:bg-homekent-navy hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-homekent-gold disabled:opacity-60";
+
+function localToday(): string {
+  return new Date().toLocaleDateString("en-CA");
+}
+
+function sourceNotice(source: AssessmentSource): string | null {
+  switch (source) {
+    case "disabled":
+      return "Automatic photo checking isn't switched on yet, so this guide assumes a standard-condition clean. We'll look at your photos and confirm.";
+    case "error":
+      return "We couldn't check your photos automatically just now, so this guide assumes a standard-condition clean. We'll look at your photos and confirm.";
+    case "no-photos":
+      return "No photos added, so this guide assumes a standard-condition clean. We'll confirm the price with you personally.";
+    default:
+      return null;
+  }
+}
+
+export function HomeKentQuoteWizard({ initialService }: { initialService?: ServiceId }) {
+  const [step, setStep] = useState<Step>(0);
+  const [service, setService] = useState<ServiceId | null>(initialService ?? null);
+  const [size, setSize] = useState<SizeId | null>(null);
+  const [addons, setAddons] = useState<Addons>(NO_ADDONS);
+  const [stepError, setStepError] = useState("");
+
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photosVersion, setPhotosVersion] = useState(0);
+  const [processing, setProcessing] = useState(0);
+  const [photoError, setPhotoError] = useState("");
+
+  const [result, setResult] = useState<EstimateResult | null>(null);
+  const [estimating, setEstimating] = useState(false);
+  const [estimateError, setEstimateError] = useState("");
+
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [reference, setReference] = useState("");
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const photosRef = useRef<Photo[]>([]);
+  photosRef.current = photos;
+
+  useEffect(() => {
+    return () => {
+      for (const photo of photosRef.current) URL.revokeObjectURL(photo.url);
+    };
+  }, []);
+
+  const goTo = useCallback((next: Step) => {
+    setStep(next);
+    setStepError("");
+    requestAnimationFrame(() => {
+      rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      headingRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  function chooseService(next: ServiceId) {
+    setService(next);
+    if (size && !isValidSizeForService(next, size)) setSize(null);
+    setStepError("");
+  }
+
+  function updateAddons(patch: Partial<Addons>) {
+    setAddons((current) => normaliseAddons({ ...current, ...patch }));
+  }
+
+  function submitStepOne(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!service) {
+      setStepError("Please choose a cleaning service.");
+      return;
+    }
+    if (!size || !isValidSizeForService(service, size)) {
+      setStepError("Please choose your property size.");
+      return;
+    }
+    goTo(1);
+  }
+
+  async function addFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setPhotoError("");
+    const room = MAX_PHOTOS - photosRef.current.length - processing;
+    const files = Array.from(fileList).slice(0, Math.max(0, room));
+    if (fileList.length > files.length) {
+      setPhotoError(`You can add up to ${MAX_PHOTOS} photos.`);
+    }
+    if (files.length === 0) return;
+
+    setProcessing((count) => count + files.length);
+    for (const file of files) {
+      try {
+        const blob = await compressPhoto(file);
+        const photo = { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob) };
+        setPhotos((current) => [...current, photo]);
+        setPhotosVersion((version) => version + 1);
+      } catch (error) {
+        setPhotoError(
+          error instanceof PhotoReadError ? error.message : "We couldn't add one of your photos. Please try another.",
+        );
+      } finally {
+        setProcessing((count) => count - 1);
+      }
+    }
+  }
+
+  function removePhoto(id: string) {
+    setPhotos((current) => {
+      const photo = current.find((item) => item.id === id);
+      if (photo) URL.revokeObjectURL(photo.url);
+      return current.filter((item) => item.id !== id);
+    });
+    setPhotosVersion((version) => version + 1);
+    setPhotoError("");
+  }
+
+  async function requestEstimate(withPhotos: boolean) {
+    if (!service || !size) {
+      goTo(0);
+      return;
+    }
+    if (withPhotos && photos.length < MIN_PHOTOS) {
+      setPhotoError(
+        `Please add at least ${MIN_PHOTOS} photos — or skip photos and we'll prepare a personal quote.`,
+      );
+      return;
+    }
+
+    const version = withPhotos ? photosVersion : -1;
+    if (result && result.photosVersion === version) {
+      goTo(2);
+      return;
+    }
+
+    setEstimating(true);
+    setEstimateError("");
+    try {
+      const body = new FormData();
+      body.set("service", service);
+      body.set("size", size);
+      body.set("addons", JSON.stringify(addons));
+      if (withPhotos) {
+        photos.forEach((photo, index) => body.append("photos", photo.blob, `photo-${index + 1}.jpg`));
+      }
+      const response = await fetch("/api/homekent/estimate", { method: "POST", body });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.ok) {
+        throw new Error(data?.error || "We couldn't prepare your estimate. Please try again.");
+      }
+      setResult({
+        estimateId: data.estimateId,
+        source: data.source,
+        assessment: data.assessment,
+        photoCount: data.photoCount,
+        photosVersion: version,
+      });
+      goTo(2);
+    } catch (error) {
+      setEstimateError(
+        error instanceof Error && error.message !== "Failed to fetch"
+          ? error.message
+          : "We couldn't reach our server. Please check your connection and try again.",
+      );
+    } finally {
+      setEstimating(false);
+    }
+  }
+
+  const estimate: Estimate | null = useMemo(() => {
+    if (!result || !service || !size || !isValidSizeForService(service, size)) return null;
+    return calculateEstimate({
+      service,
+      size,
+      addons,
+      conditionLevel: result.assessment.conditionLevel,
+      needsManualQuote: result.assessment.needsManualQuote,
+    });
+  }, [result, service, size, addons]);
+
+  async function submitQuote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!result || !service || !size) return;
+    const form = event.currentTarget;
+    const firstInvalid = form.querySelector<HTMLElement>(":invalid");
+    if (firstInvalid) {
+      form.reportValidity();
+      firstInvalid.focus();
+      return;
+    }
+
+    setSubmitting(true);
+    setSubmitError("");
+    const data = new FormData(form);
+    try {
+      const response = await fetch("/api/homekent/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          estimateId: result.estimateId,
+          service,
+          size,
+          addons,
+          name: data.get("name"),
+          email: data.get("email"),
+          phone: data.get("phone"),
+          postcode: data.get("postcode"),
+          preferredDate: data.get("preferredDate"),
+          notes: data.get("notes"),
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok) {
+        throw new Error(payload?.error || "Something went wrong. Please try again.");
+      }
+      setReference(payload.reference || result.estimateId);
+      goTo(3);
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error && error.message !== "Failed to fetch"
+          ? error.message
+          : "We couldn't reach our server. Please check your connection and try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div ref={rootRef} className="scroll-mt-32 rounded-2xl border border-homekent-navy/8 bg-white shadow-xl">
+      {step < 3 ? <StepIndicator step={step} /> : null}
+
+      <div className="p-5 sm:p-8">
+        {step === 0 ? (
+          <form onSubmit={submitStepOne} noValidate aria-labelledby="hk-step-heading">
+            <StepHeading ref={headingRef}>What would you like cleaned?</StepHeading>
+
+            <fieldset className="mt-6">
+              <legend className="text-sm font-bold text-homekent-navy">Service</legend>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {SERVICE_IDS.map((id) => (
+                  <OptionCard
+                    key={id}
+                    name="service"
+                    value={id}
+                    checked={service === id}
+                    onChange={() => chooseService(id)}
+                    title={SERVICE_LABELS[id]}
+                    detail={SERVICE_BLURBS[id]}
+                  />
+                ))}
+              </div>
+            </fieldset>
+
+            {service ? (
+              <fieldset className="mt-8">
+                <legend className="text-sm font-bold text-homekent-navy">Property size</legend>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {sizesForService(service).map((id) => (
+                    <OptionCard
+                      key={id}
+                      name="size"
+                      value={id}
+                      checked={size === id}
+                      onChange={() => {
+                        setSize(id);
+                        setStepError("");
+                      }}
+                      title={SIZE_LABELS[id]}
+                      detail={`From ${formatGbp(basePriceFor(service, id))}`}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+
+            <fieldset className="mt-8">
+              <legend className="text-sm font-bold text-homekent-navy">
+                Extras <span className="font-normal text-homekent-muted">(optional)</span>
+              </legend>
+              <div className="mt-3 space-y-2">
+                <AddonCheckbox
+                  id="oven"
+                  label={ADDON_LABELS.oven}
+                  price={`+${formatGbp(ADDON_PRICES.oven)}`}
+                  checked={addons.oven}
+                  onChange={(checked) => updateAddons({ oven: checked })}
+                />
+                <div className="rounded-lg border border-homekent-navy/10">
+                  <AddonCheckbox
+                    id="linen"
+                    label={ADDON_LABELS.linen}
+                    price={`+${formatGbp(ADDON_PRICES.linenPerBed)}/bed`}
+                    checked={addons.linen}
+                    onChange={(checked) => updateAddons({ linen: checked, linenBeds: addons.linenBeds || 1 })}
+                    bare
+                  />
+                  {addons.linen ? (
+                    <div className="flex items-center gap-3 border-t border-homekent-navy/10 px-4 py-3">
+                      <label htmlFor="hk-linen-beds" className="text-sm text-homekent-navy">
+                        Number of beds
+                      </label>
+                      <select
+                        id="hk-linen-beds"
+                        name="linenBeds"
+                        value={addons.linenBeds}
+                        onChange={(event) => updateAddons({ linenBeds: Number(event.target.value) })}
+                        className="min-h-11 rounded-lg border border-homekent-navy/25 bg-white px-3 text-base text-homekent-navy focus:border-homekent-gold focus:outline-none focus:ring-2 focus:ring-homekent-gold/40"
+                      >
+                        {Array.from({ length: MAX_LINEN_BEDS }, (_, index) => index + 1).map((count) => (
+                          <option key={count} value={count}>
+                            {count}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
+                <AddonCheckbox
+                  id="fridge"
+                  label={ADDON_LABELS.fridge}
+                  price={`+${formatGbp(ADDON_PRICES.fridge)}`}
+                  checked={addons.fridge}
+                  onChange={(checked) => updateAddons({ fridge: checked })}
+                />
+                <AddonCheckbox
+                  id="sameDay"
+                  label={ADDON_LABELS.sameDay}
+                  price={`+${formatGbp(ADDON_PRICES.sameDay)}`}
+                  checked={addons.sameDay}
+                  onChange={(checked) => updateAddons({ sameDay: checked })}
+                />
+              </div>
+            </fieldset>
+
+            <ErrorMessage message={stepError} />
+
+            <div className="mt-8 flex justify-end">
+              <button type="submit" className={`${primaryButton} w-full sm:w-auto`}>
+                Next: add photos
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        {step === 1 ? (
+          <section aria-labelledby="hk-step-heading">
+            <StepHeading ref={headingRef}>Add photos of your property</StepHeading>
+            <p className="mt-2 text-sm leading-relaxed text-homekent-muted">
+              Add {MIN_PHOTOS}–{MAX_PHOTOS} clear photos of the main areas — kitchen, bathroom(s), living
+              room and a bedroom work best. Good light helps us give a more accurate estimate.
+            </p>
+
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <PhotoPicker
+                id="hk-photo-camera"
+                label="Take a photo"
+                capture
+                disabled={photos.length + processing >= MAX_PHOTOS || estimating}
+                onFiles={addFiles}
+              />
+              <PhotoPicker
+                id="hk-photo-gallery"
+                label="Choose photos"
+                disabled={photos.length + processing >= MAX_PHOTOS || estimating}
+                onFiles={addFiles}
+              />
+            </div>
+
+            <p className="mt-4 text-sm font-semibold text-homekent-navy" aria-live="polite">
+              {photos.length} of {MAX_PHOTOS} photos added
+              {processing > 0 ? ` · preparing ${processing}…` : ""}
+            </p>
+
+            {photos.length > 0 || processing > 0 ? (
+              <ul className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {photos.map((photo, index) => (
+                  <li key={photo.id} className="relative aspect-square overflow-hidden rounded-lg bg-homekent-cream">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
+                    <img src={photo.url} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => removePhoto(photo.id)}
+                      disabled={estimating}
+                      aria-label={`Remove photo ${index + 1}`}
+                      className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-homekent-navy/85 text-white shadow transition hover:bg-homekent-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-homekent-gold"
+                    >
+                      <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden>
+                        <path fill="currentColor" d="M4.3 3.2L8 6.9l3.7-3.7 1.1 1.1L9.1 8l3.7 3.7-1.1 1.1L8 9.1l-3.7 3.7-1.1-1.1L6.9 8 3.2 4.3z" />
+                      </svg>
+                    </button>
+                  </li>
+                ))}
+                {Array.from({ length: processing }, (_, index) => (
+                  <li
+                    key={`processing-${index}`}
+                    className="flex aspect-square animate-pulse items-center justify-center rounded-lg bg-homekent-cream text-xs text-homekent-muted"
+                  >
+                    Preparing…
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="mt-3 rounded-lg border-2 border-dashed border-homekent-navy/15 px-4 py-8 text-center text-sm text-homekent-muted">
+                No photos yet. Your photos are only used to prepare your quote.
+              </div>
+            )}
+
+            <ErrorMessage message={photoError || estimateError} />
+
+            <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <button type="button" onClick={() => goTo(0)} disabled={estimating} className={secondaryButton}>
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={() => requestEstimate(true)}
+                disabled={estimating || processing > 0}
+                className={primaryButton}
+              >
+                {estimating ? (
+                  <>
+                    <Spinner /> Checking your photos…
+                  </>
+                ) : (
+                  "Get my estimate"
+                )}
+              </button>
+            </div>
+            <p className="mt-5 text-center text-sm text-homekent-muted">
+              Prefer not to send photos?{" "}
+              <button
+                type="button"
+                onClick={() => requestEstimate(false)}
+                disabled={estimating}
+                className="font-semibold text-homekent-navy underline decoration-homekent-gold underline-offset-4 hover:text-homekent-gold disabled:opacity-60"
+              >
+                Skip photos and request a personal quote
+              </button>
+            </p>
+          </section>
+        ) : null}
+
+        {step === 2 && result && estimate ? (
+          <section aria-labelledby="hk-step-heading">
+            <StepHeading ref={headingRef}>
+              {estimate.kind === "priced" ? "Your guide estimate" : "We'll prepare a personal quote"}
+            </StepHeading>
+
+            <EstimatePanel estimate={estimate} result={result} />
+
+            {result.source === "ai" ? (
+              <SuggestedExtras
+                suggested={result.assessment.suggestedAddons}
+                addons={addons}
+                onAdd={(id) => updateAddons(id === "linen" ? { linen: true } : { [id]: true })}
+              />
+            ) : null}
+
+            <p className="mt-5 rounded-lg bg-homekent-cream px-4 py-3 text-xs leading-relaxed text-homekent-muted">
+              <strong className="text-homekent-navy">Please note:</strong> Guide estimate based on submitted
+              photos; final price confirmed after review. This isn&apos;t a binding quote — we&apos;ll confirm
+              everything with you before booking.
+            </p>
+
+            <form onSubmit={submitQuote} noValidate className="mt-8 border-t border-homekent-navy/10 pt-6">
+              <h3 className="font-serif text-xl font-bold text-homekent-navy">Send your quote request</h3>
+              <p className="mt-1 text-sm text-homekent-muted">
+                We&apos;ll review your details and get back to you to confirm the price and organise a date.
+              </p>
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <Field id="hk-q-name" label="Full name">
+                  <input id="hk-q-name" name="name" type="text" required autoComplete="name" maxLength={120} className={inputClass} />
+                </Field>
+                <Field id="hk-q-phone" label="Phone number">
+                  <input
+                    id="hk-q-phone"
+                    name="phone"
+                    type="tel"
+                    required
+                    autoComplete="tel"
+                    inputMode="tel"
+                    pattern="[0-9+()\s\-]{10,}"
+                    title="Please enter a valid UK phone number."
+                    maxLength={40}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field id="hk-q-email" label="Email address">
+                  <input
+                    id="hk-q-email"
+                    name="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={200}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field id="hk-q-postcode" label="Postcode or area">
+                  <input
+                    id="hk-q-postcode"
+                    name="postcode"
+                    type="text"
+                    required
+                    autoComplete="postal-code"
+                    autoCapitalize="characters"
+                    placeholder="e.g. CT17 or Deal"
+                    maxLength={80}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field id="hk-q-date" label="Preferred date">
+                  <input id="hk-q-date" name="preferredDate" type="date" required min={localToday()} className={inputClass} />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field id="hk-q-notes" label="Anything else we should know?" optional>
+                    <textarea
+                      id="hk-q-notes"
+                      name="notes"
+                      rows={3}
+                      maxLength={2000}
+                      placeholder="Access, parking, pets, specific areas to focus on…"
+                      className={`${inputClass} resize-y`}
+                    />
+                  </Field>
+                </div>
+              </div>
+
+              <ErrorMessage message={submitError} />
+
+              <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <button type="button" onClick={() => goTo(1)} disabled={submitting} className={secondaryButton}>
+                  Back
+                </button>
+                <button type="submit" disabled={submitting} className={primaryButton}>
+                  {submitting ? (
+                    <>
+                      <Spinner /> Sending…
+                    </>
+                  ) : (
+                    "Send my quote request"
+                  )}
+                </button>
+              </div>
+            </form>
+          </section>
+        ) : null}
+
+        {step === 3 ? (
+          <section aria-labelledby="hk-step-heading" className="py-4 text-center">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-homekent-gold/15 text-homekent-gold">
+              <svg viewBox="0 0 16 16" className="h-7 w-7" aria-hidden>
+                <path fill="currentColor" d="M6.2 11.6L3.4 8.8l-1 1 3.8 3.8 8-8-1-1-7 7z" />
+              </svg>
+            </span>
+            <StepHeading ref={headingRef} centered>
+              Thank you — we&apos;ve received your request
+            </StepHeading>
+            <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-homekent-muted">
+              A member of the HomeKent team will review your details and be in touch shortly to confirm your
+              price and organise a date.
+            </p>
+            {reference ? (
+              <p className="mt-4 text-xs text-homekent-muted">
+                Your reference: <span className="font-mono font-semibold text-homekent-navy">{reference}</span>
+              </p>
+            ) : null}
+            <p className="mt-6 text-sm text-homekent-muted">
+              Need us sooner? Call{" "}
+              <a href={`tel:${homekentTelHref()}`} className="font-semibold text-homekent-navy hover:text-homekent-gold">
+                {HOMEKENT_PHONE}
+              </a>{" "}
+              or email{" "}
+              <a href={`mailto:${HOMEKENT_EMAIL}`} className="font-semibold text-homekent-navy hover:text-homekent-gold">
+                {HOMEKENT_EMAIL}
+              </a>
+              .
+            </p>
+          </section>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function StepIndicator({ step }: { step: Step }) {
+  return (
+    <ol className="flex border-b border-homekent-navy/10 text-xs font-semibold sm:text-sm" aria-label="Quote progress">
+      {STEPS.map((label, index) => {
+        const state = index < step ? "done" : index === step ? "current" : "todo";
+        return (
+          <li
+            key={label}
+            aria-current={state === "current" ? "step" : undefined}
+            className={`flex flex-1 items-center justify-center gap-2 px-2 py-3 ${
+              state === "current"
+                ? "border-b-2 border-homekent-gold text-homekent-navy"
+                : state === "done"
+                  ? "text-homekent-navy/70"
+                  : "text-homekent-muted/70"
+            }`}
+          >
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] ${
+                state === "todo" ? "bg-homekent-cream text-homekent-muted" : "bg-homekent-navy text-white"
+              }`}
+            >
+              {state === "done" ? "✓" : index + 1}
+            </span>
+            <span className="truncate">{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function StepHeading({
+  children,
+  ref,
+  centered,
+}: {
+  children: React.ReactNode;
+  ref: React.Ref<HTMLHeadingElement>;
+  centered?: boolean;
+}) {
+  return (
+    <h2
+      id="hk-step-heading"
+      ref={ref}
+      tabIndex={-1}
+      className={`font-serif text-2xl font-bold text-homekent-navy outline-none sm:text-3xl ${centered ? "mt-4" : ""}`}
+    >
+      {children}
+    </h2>
+  );
+}
+
+function OptionCard(props: {
+  name: string;
+  value: string;
+  checked: boolean;
+  onChange: () => void;
+  title: string;
+  detail: string;
+}) {
+  const id = `hk-${props.name}-${props.value}`;
+  return (
+    <div className="relative">
+      <input
+        type="radio"
+        id={id}
+        name={props.name}
+        value={props.value}
+        checked={props.checked}
+        onChange={props.onChange}
+        className="peer sr-only"
+      />
+      <label
+        htmlFor={id}
+        className="flex min-h-16 cursor-pointer items-start gap-3 rounded-xl border-2 border-homekent-navy/10 bg-white px-4 py-3 transition hover:border-homekent-gold/60 peer-checked:border-homekent-gold peer-checked:bg-homekent-gold/10 peer-focus-visible:ring-2 peer-focus-visible:ring-homekent-navy peer-focus-visible:ring-offset-2"
+      >
+        <span
+          aria-hidden
+          className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+            props.checked ? "border-homekent-gold" : "border-homekent-navy/30"
+          }`}
+        >
+          {props.checked ? <span className="h-2 w-2 rounded-full bg-homekent-gold" /> : null}
+        </span>
+        <span>
+          <span className="block font-semibold text-homekent-navy">{props.title}</span>
+          <span className="block text-sm text-homekent-muted">{props.detail}</span>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+function AddonCheckbox(props: {
+  id: string;
+  label: string;
+  price: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  bare?: boolean;
+}) {
+  return (
+    <label
+      htmlFor={`hk-addon-${props.id}`}
+      className={`flex min-h-12 cursor-pointer items-center gap-3 px-4 py-3 ${
+        props.bare ? "" : "rounded-lg border border-homekent-navy/10"
+      }`}
+    >
+      <input
+        id={`hk-addon-${props.id}`}
+        type="checkbox"
+        checked={props.checked}
+        onChange={(event) => props.onChange(event.target.checked)}
+        className="h-5 w-5 shrink-0 accent-homekent-gold"
+      />
+      <span className="flex-1 text-sm font-medium text-homekent-navy">{props.label}</span>
+      <span className="text-sm font-semibold text-homekent-gold">{props.price}</span>
+    </label>
+  );
+}
+
+function PhotoPicker(props: {
+  id: string;
+  label: string;
+  capture?: boolean;
+  disabled: boolean;
+  onFiles: (files: FileList | null) => void;
+}) {
+  return (
+    <div>
+      <input
+        id={props.id}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
+        multiple={!props.capture}
+        capture={props.capture ? "environment" : undefined}
+        disabled={props.disabled}
+        onChange={(event) => {
+          props.onFiles(event.target.files);
+          event.target.value = "";
+        }}
+        className="peer sr-only"
+      />
+      <label
+        htmlFor={props.id}
+        aria-disabled={props.disabled}
+        className="flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-homekent-navy/15 bg-homekent-cream px-3 py-4 text-center text-sm font-semibold text-homekent-navy transition hover:border-homekent-gold peer-focus-visible:ring-2 peer-focus-visible:ring-homekent-navy peer-disabled:cursor-not-allowed peer-disabled:opacity-50"
+      >
+        <svg viewBox="0 0 24 24" className="h-6 w-6 text-homekent-gold" aria-hidden>
+          {props.capture ? (
+            <path
+              fill="currentColor"
+              d="M9 3L7.2 5H4a2 2 0 00-2 2v11a2 2 0 002 2h16a2 2 0 002-2V7a2 2 0 00-2-2h-3.2L15 3H9zm3 5a4.5 4.5 0 110 9 4.5 4.5 0 010-9zm0 2a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"
+            />
+          ) : (
+            <path
+              fill="currentColor"
+              d="M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2zm0 12l4.5-5 3.5 4 2.5-3L20 16V6H4v10zm11-7.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3z"
+            />
+          )}
+        </svg>
+        {props.label}
+      </label>
+    </div>
+  );
+}
+
+function EstimatePanel({ estimate, result }: { estimate: Estimate; result: EstimateResult }) {
+  const notice = sourceNotice(result.source);
+  const { assessment } = result;
+
+  return (
+    <div className="mt-5 space-y-5">
+      {estimate.kind === "priced" ? (
+        <div className="rounded-xl bg-homekent-navy p-5 text-white sm:p-6">
+          <p className="text-xs font-bold uppercase tracking-wider text-homekent-gold">Guide price</p>
+          <p className="mt-1 font-serif text-4xl font-bold sm:text-5xl">
+            {formatGbp(estimate.min)} – {formatGbp(estimate.max)}
+          </p>
+          <p className="mt-2 text-sm text-white/80">
+            Estimated time: about {formatHours(estimate.hours)} of cleaning
+          </p>
+          <dl className="mt-5 space-y-2 border-t border-white/15 pt-4 text-sm">
+            {estimate.breakdown.map((line) => (
+              <div key={line.label} className="flex justify-between gap-4">
+                <dt className="text-white/80">{line.label}</dt>
+                <dd className="shrink-0 font-semibold">{formatGbp(line.amount)}</dd>
+              </div>
+            ))}
+            <div className="flex justify-between gap-4 border-t border-white/15 pt-2">
+              <dt className="font-semibold">Guide total</dt>
+              <dd className="shrink-0 font-bold text-homekent-gold">{formatGbp(estimate.midpoint)}</dd>
+            </div>
+          </dl>
+        </div>
+      ) : (
+        <div className="rounded-xl border-2 border-homekent-gold/50 bg-homekent-gold/10 p-5 sm:p-6">
+          <p className="font-semibold text-homekent-navy">An individual quote is needed for this job</p>
+          <p className="mt-2 text-sm leading-relaxed text-homekent-muted">{estimate.reason}</p>
+          <p className="mt-2 text-sm leading-relaxed text-homekent-muted">
+            Send us your details below and a member of our team will review your photos and come back to you
+            with a fixed price — usually the same working day.
+          </p>
+        </div>
+      )}
+
+      {notice ? (
+        <p className="rounded-lg border border-homekent-navy/10 bg-homekent-cream px-4 py-3 text-sm text-homekent-muted" role="note">
+          {notice}
+        </p>
+      ) : null}
+
+      {result.source === "ai" ? (
+        <div className="rounded-xl border border-homekent-navy/10 p-5">
+          <h3 className="text-sm font-bold text-homekent-navy">What we noticed in your photos</h3>
+          <p className="mt-2 text-sm leading-relaxed text-homekent-muted">{assessment.summary}</p>
+          <p className="mt-3 text-xs text-homekent-muted">
+            Condition: <span className="font-semibold text-homekent-navy">{CONDITION_LABELS[assessment.conditionLevel]}</span>
+            {" · "}
+            {result.photoCount} {result.photoCount === 1 ? "photo" : "photos"} reviewed
+          </p>
+          {assessment.roomsDetected.length ? (
+            <ul className="mt-3 flex flex-wrap gap-2" aria-label="Rooms seen">
+              {assessment.roomsDetected.map((room) => (
+                <li key={room} className="rounded-full bg-homekent-cream px-3 py-1 text-xs font-medium capitalize text-homekent-navy">
+                  {room}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SuggestedExtras({
+  suggested,
+  addons,
+  onAdd,
+}: {
+  suggested: VisionAssessment["suggestedAddons"];
+  addons: Addons;
+  onAdd: (id: VisionAssessment["suggestedAddons"][number]) => void;
+}) {
+  const pending = suggested.filter((id) => !addons[id]);
+  if (pending.length === 0) return null;
+  const prices = { oven: ADDON_PRICES.oven, fridge: ADDON_PRICES.fridge, linen: ADDON_PRICES.linenPerBed };
+  return (
+    <div className="mt-5 rounded-xl border border-homekent-gold/40 p-5">
+      <h3 className="text-sm font-bold text-homekent-navy">You might also like</h3>
+      <p className="mt-1 text-xs text-homekent-muted">Based on your photos — add only if you&apos;d like them.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {pending.map((id) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onAdd(id)}
+            className="min-h-11 rounded-full border border-homekent-gold px-4 py-2 text-sm font-semibold text-homekent-navy transition hover:bg-homekent-gold/15"
+          >
+            + {ADDON_LABELS[id]} ({formatGbp(prices[id])}
+            {id === "linen" ? "/bed" : ""})
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Field({
+  id,
+  label,
+  optional,
+  children,
+}: {
+  id: string;
+  label: string;
+  optional?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-semibold text-homekent-navy">
+        {label}{" "}
+        {optional ? (
+          <span className="font-normal text-homekent-muted">(optional)</span>
+        ) : (
+          <span className="text-homekent-gold" aria-hidden>
+            *
+          </span>
+        )}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+function ErrorMessage({ message }: { message: string }) {
+  return (
+    <p role="alert" className={message ? "mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700" : "sr-only"}>
+      {message}
+    </p>
+  );
+}
+
+function Spinner() {
+  return (
+    <svg className="mr-2 h-4 w-4 animate-spin" viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" fill="none" opacity="0.25" />
+      <path d="M22 12a10 10 0 00-10-10" stroke="currentColor" strokeWidth="3" fill="none" />
+    </svg>
+  );
+}

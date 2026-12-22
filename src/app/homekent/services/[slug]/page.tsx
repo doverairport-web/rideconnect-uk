@@ -50,7 +50,7 @@ export default async function HomeKentServiceLandingPage({ params }: Props) {
   if (!page) notFound();
 
   const home = await hkPath();
-  const quote = `${home}#quote`;
+  const quote = `${await hkPath("/quote")}?service=${page.quoteService}`;
 
   return (
     <>
@@ -86,7 +86,7 @@ export default async function HomeKentServiceLandingPage({ params }: Props) {
               href={quote}
               className="rounded bg-homekent-gold px-7 py-3 text-sm font-bold uppercase tracking-wide text-homekent-navy shadow-md hover:bg-homekent-gold-light"
             >
-              Get a Free Quote
+              Get an Instant Quote
             </a>
             <a
               href={`tel:${homekentTelHref()}`}

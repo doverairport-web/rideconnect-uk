@@ -3,8 +3,11 @@ import {
   HOMEKENT_PHONE,
   homekentTelHref,
 } from "@/lib/homekent/brand";
+import { hkPath } from "@/lib/homekent/paths";
+import Link from "next/link";
 
-export function HomeKentCtaBanner() {
+export async function HomeKentCtaBanner() {
+  const quote = await hkPath("/quote");
   return (
     <section className="bg-homekent-navy py-10 text-white">
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 px-4 sm:flex-row sm:px-6">
@@ -15,7 +18,8 @@ export function HomeKentCtaBanner() {
           <div>
             <p className="max-w-xl text-sm leading-relaxed text-white/90 sm:text-base">
               <span className="font-semibold text-white">Ready for a Cleaner Home?</span>{" "}
-              Get in touch today for a free quote — we&apos;d love to help!
+              Snap a few photos for an instant guide price, or get in touch
+              today — we&apos;d love to help!
             </p>
             <p className="mt-2 text-sm text-white/70">
               <a
@@ -34,12 +38,12 @@ export function HomeKentCtaBanner() {
             </p>
           </div>
         </div>
-        <a
-          href="#quote"
+        <Link
+          href={quote}
           className="shrink-0 rounded bg-homekent-gold px-7 py-3 text-sm font-bold uppercase tracking-wide text-homekent-navy transition hover:bg-homekent-gold-light"
         >
-          Get a Free Quote
-        </a>
+          Get an Instant Quote
+        </Link>
       </div>
     </section>
   );
