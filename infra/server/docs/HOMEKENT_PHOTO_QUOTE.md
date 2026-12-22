@@ -72,8 +72,11 @@ homekent.co.uk {
 ```
 
 Next.js itself buffers request bodies through middleware up to 10 MB, which is
-why the estimator caps a whole upload at 9 MB. Caddy forwards
-`X-Forwarded-For`, which the rate limiter uses to identify clients.
+why the estimator caps a whole upload at 9 MB.
+
+The rate limiter keys on the **rightmost** `X-Forwarded-For` entry (the
+address Caddy saw), so keep Node bound to `127.0.0.1` and reachable only
+through Caddy; otherwise clients could set that header themselves.
 
 ## Pruning old uploads
 

@@ -33,11 +33,17 @@ export function createRateLimiter(options: { limit: number; windowMs: number; ma
   };
 }
 
+/**
+ * Uses the rightmost X-Forwarded-For entry: the address our own reverse proxy
+ * (Caddy) saw, which a client cannot forge by sending its own header. Assumes
+ * Node is only reachable through that proxy (bound to 127.0.0.1).
+ */
 export function clientIp(request: Request): string {
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+    const hops = forwarded.split(",").map((hop) => hop.trim()).filter(Boolean);
+    const last = hops[hops.length - 1];
+    if (last) return last;
   }
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
