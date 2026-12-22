@@ -82,3 +82,6 @@ never overwritten. Read it with `cat /opt/rideconnect/.env` on the server.
 
 See `SERVER.md` for operations detail and `DISASTER_RECOVERY.md` for restore
 procedures.
+
+HomeKent photo-quote uploads (env vars, upload directory, Caddy body size,
+pruning cron) are documented in `HOMEKENT_PHOTO_QUOTE.md`.

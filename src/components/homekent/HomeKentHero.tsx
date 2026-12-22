@@ -5,7 +5,9 @@ import {
   HOMEKENT_SEO_LINE,
   homekentTelHref,
 } from "@/lib/homekent/brand";
+import { hkPath } from "@/lib/homekent/paths";
 import Image from "next/image";
+import Link from "next/link";
 
 const TRUST_BADGES = [
   "Fully Insured",
@@ -13,7 +15,8 @@ const TRUST_BADGES = [
   "5★ Rated Service",
 ] as const;
 
-export function HomeKentHero() {
+export async function HomeKentHero() {
+  const quote = await hkPath("/quote");
   return (
     <section className="relative overflow-hidden">
       <div className="absolute inset-0">
@@ -43,12 +46,12 @@ export function HomeKentHero() {
             >
               Call Now
             </a>
-            <a
-              href="#quote"
+            <Link
+              href={quote}
               className="rounded border-2 border-homekent-navy px-7 py-3 text-sm font-bold uppercase tracking-wide text-homekent-navy transition hover:bg-homekent-navy hover:text-white"
             >
-              Get a Free Quote
-            </a>
+              Instant Photo Quote
+            </Link>
           </div>
           <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-homekent-navy/80">
             {TRUST_BADGES.map((badge) => (

@@ -4,8 +4,11 @@ import {
   HOMEKENT_EXTRA_SERVICES,
   HOMEKENT_PRICING_MAIN,
 } from "@/lib/homekent/content";
+import { hkPath } from "@/lib/homekent/paths";
+import Link from "next/link";
 
-export function HomeKentPricing() {
+export async function HomeKentPricing() {
+  const quote = await hkPath("/quote");
   return (
     <section id="pricing" className="bg-homekent-cream py-16 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -123,6 +126,22 @@ export function HomeKentPricing() {
               </li>
             ))}
           </ul>
+        </div>
+
+        <div className="mt-10 flex flex-col items-center gap-3 rounded-xl bg-homekent-navy px-6 py-8 text-center text-white sm:px-10">
+          <h3 className="font-serif text-2xl font-bold">
+            Get your price in under a minute
+          </h3>
+          <p className="max-w-xl text-sm text-white/80">
+            Upload a few photos of your home and our estimator gives you an
+            instant guide price based on size, condition and extras.
+          </p>
+          <Link
+            href={quote}
+            className="mt-2 rounded bg-homekent-gold px-7 py-3 text-sm font-bold uppercase tracking-wide text-homekent-navy transition hover:bg-homekent-gold-light"
+          >
+            Start my instant quote
+          </Link>
         </div>
 
         <p className="mt-8 text-center text-sm text-homekent-muted">

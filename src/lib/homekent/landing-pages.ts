@@ -1,5 +1,9 @@
+import type { ServiceId } from "@/lib/homekent/pricing";
+
 export type HomeKentLandingPage = {
   slug: string;
+  /** Preselected service in the /quote photo estimator. */
+  quoteService: ServiceId;
   title: string;
   h1: string;
   description: string;
@@ -11,6 +15,7 @@ export type HomeKentLandingPage = {
 export const HOMEKENT_LANDING_PAGES: HomeKentLandingPage[] = [
   {
     slug: "regular-cleaning-dover",
+    quoteService: "regular",
     title: "Regular Cleaning Dover | HomeKent",
     h1: "Regular Cleaning in Dover & East Kent",
     description:
@@ -34,6 +39,7 @@ export const HOMEKENT_LANDING_PAGES: HomeKentLandingPage[] = [
   },
   {
     slug: "deep-cleaning-dover",
+    quoteService: "deep",
     title: "Deep Cleaning Dover | HomeKent",
     h1: "Deep Cleaning in Dover & East Kent",
     description:
@@ -57,6 +63,7 @@ export const HOMEKENT_LANDING_PAGES: HomeKentLandingPage[] = [
   },
   {
     slug: "airbnb-cleaning-dover",
+    quoteService: "airbnb",
     title: "Airbnb Cleaning Dover | HomeKent",
     h1: "Airbnb Changeover Cleaning in Dover",
     description:
@@ -80,6 +87,7 @@ export const HOMEKENT_LANDING_PAGES: HomeKentLandingPage[] = [
   },
   {
     slug: "end-of-tenancy-cleaning-dover",
+    quoteService: "eot",
     title: "End of Tenancy Cleaning Dover | HomeKent",
     h1: "End of Tenancy Cleaning in Dover",
     description:
@@ -102,6 +110,7 @@ export const HOMEKENT_LANDING_PAGES: HomeKentLandingPage[] = [
   },
   {
     slug: "holiday-home-cleaning-kent",
+    quoteService: "holiday",
     title: "Holiday Home Cleaning Kent | HomeKent",
     h1: "Holiday Home Cleaning in East Kent",
     description:

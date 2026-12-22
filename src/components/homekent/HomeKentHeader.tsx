@@ -23,10 +23,12 @@ function SocialIcon({ label, children }: { label: string; children: ReactNode })
 
 export async function HomeKentHeader() {
   const home = await hkPath();
+  const quote = await hkPath("/quote");
   const navLinks = [
     { href: home, label: "Home" },
     { href: `${home}#services`, label: "Services" },
     { href: `${home}#pricing`, label: "Pricing" },
+    { href: quote, label: "Instant Quote" },
     { href: `${home}#about`, label: "About Us" },
     { href: await hkPath("/contact"), label: "Contact" },
   ];
@@ -55,12 +57,12 @@ export async function HomeKentHeader() {
             <SocialIcon label="Instagram">
               <InstagramIcon />
             </SocialIcon>
-            <a
-              href="#quote"
+            <Link
+              href={quote}
               className="hidden rounded bg-homekent-gold px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-homekent-navy transition hover:bg-homekent-gold-light sm:inline-block"
             >
-              Get a Free Quote
-            </a>
+              Get an Instant Quote
+            </Link>
           </div>
         </div>
       </div>
@@ -68,7 +70,7 @@ export async function HomeKentHeader() {
       <div className="border-b border-homekent-navy/10 bg-white shadow-sm">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <Link href={home} className="shrink-0">
-            <HomeKentLogo />
+            <HomeKentLogo compactOnMobile />
           </Link>
 
           <nav className="hidden items-center gap-7 text-xs font-semibold uppercase tracking-wider text-homekent-navy/80 lg:flex">
@@ -111,12 +113,12 @@ export async function HomeKentHeader() {
                 </span>
               </a>
             </div>
-            <a
-              href="#quote"
+            <Link
+              href={quote}
               className="rounded bg-homekent-gold px-4 py-2 text-xs font-bold uppercase tracking-wide text-homekent-navy transition hover:bg-homekent-gold-light lg:hidden"
             >
               Quote
-            </a>
+            </Link>
           </div>
         </div>
       </div>
