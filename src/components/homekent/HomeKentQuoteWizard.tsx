@@ -499,7 +499,7 @@ export function HomeKentQuoteWizard({ initialService }: { initialService?: Servi
               <button
                 type="button"
                 onClick={() => requestEstimate(false)}
-                disabled={estimating}
+                disabled={estimating || processing > 0}
                 className="font-semibold text-homekent-navy underline decoration-homekent-gold underline-offset-4 hover:text-homekent-gold disabled:opacity-60"
               >
                 Skip photos and request a personal quote
