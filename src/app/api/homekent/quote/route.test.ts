@@ -96,6 +96,60 @@ describe("POST /api/homekent/quote — no-photo instant estimate", () => {
     expect(quote.email.sent).toBe(true);
   });
 
+  it("recalculates a weekly regular-clean discount on the server and ignores client totals", async () => {
+    const body = noPhotoBody({
+      service: "regular",
+      size: "small",
+      addons: { oven: true },
+      frequency: "weekly",
+      estimate: { min: 1, max: 2, midpoint: 1 },
+      midpoint: 1,
+    });
+    const response = await post(body);
+    expect(response.status).toBe(200);
+
+    const email = sendHomekentEmail.mock.calls[0][0];
+    expect(email.subject).toBe("HomeKent instant quote (no photos) — Regular cleaning, 1–2 bed / 1 bath — £90–£110");
+    expect(email.text).toContain("Frequency: Weekly (−15% off regular clean)");
+    expect(email.text).toContain("Regular cleaning — 1–2 bed / 1 bath: £66");
+    expect(email.text).toContain("Weekly discount (−15%): −£9.90");
+    expect(email.text).toContain("Oven detail: £45");
+    expect(email.text).toContain("Midpoint: £101.10");
+    expect(email.text).not.toContain("£1 –");
+
+    const quote = JSON.parse(await readFile(path.join(dir, body.requestId, "quote.json"), "utf8")) as QuoteRecord;
+    expect(quote.selection.frequency).toBe("weekly");
+    expect(quote.estimate).toMatchObject({
+      kind: "priced",
+      frequency: "weekly",
+      frequencyDiscount: 9.9,
+      midpoint: 101.1,
+      min: 90,
+      max: 110,
+    });
+  });
+
+  it("does not apply a regular-clean frequency discount to other services", async () => {
+    const body = noPhotoBody({
+      service: "deep",
+      size: "small",
+      addons: {},
+      frequency: "weekly",
+    });
+    const response = await post(body);
+    expect(response.status).toBe(200);
+
+    const email = sendHomekentEmail.mock.calls[0][0];
+    expect(email.subject).toBe("HomeKent instant quote (no photos) — Deep cleaning, 1–2 bed / 1 bath — £180–£220");
+    expect(email.text).not.toContain("Frequency:");
+    expect(email.text).not.toContain("Weekly discount");
+    expect(email.text).toContain("Midpoint: £200");
+
+    const quote = JSON.parse(await readFile(path.join(dir, body.requestId, "quote.json"), "utf8")) as QuoteRecord;
+    expect(quote.selection.frequency).toBeUndefined();
+    expect(quote.estimate).toMatchObject({ kind: "priced", midpoint: 200, frequencyDiscount: 0 });
+  });
+
   it("sends the office email only once when the same request is retried", async () => {
     const body = noPhotoBody();
     expect((await post(body)).status).toBe(200);

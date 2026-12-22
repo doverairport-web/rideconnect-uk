@@ -84,6 +84,31 @@ describe("parseSelection", () => {
     });
     expect(parseSelection({ service: "deep", size: "small", addons: "{bad" }).ok).toBe(false);
   });
+
+  it("keeps a valid frequency for regular cleaning and defaults missing values to one-off", () => {
+    expect(parseSelection({ service: "regular", size: "small", frequency: "weekly" })).toMatchObject({
+      ok: true,
+      selection: { service: "regular", frequency: "weekly" },
+    });
+    expect(parseSelection({ service: "regular", size: "small" })).toMatchObject({
+      ok: true,
+      selection: { frequency: "one_off" },
+    });
+    expect(parseSelection({ service: "regular", size: "small", frequency: "biweekly" })).toMatchObject({
+      ok: true,
+      selection: { frequency: "one_off" },
+    });
+  });
+
+  it("strips frequency from non-regular services so clients cannot spoof a discount", () => {
+    const deep = parseSelection({ service: "deep", size: "small", frequency: "weekly" });
+    expect(deep.ok && deep.selection.frequency).toBeUndefined();
+    expect(estimateFor(deep.ok ? deep.selection : (undefined as never), standardAssessment("n/a"))).toMatchObject({
+      kind: "priced",
+      midpoint: 200,
+      frequencyDiscount: 0,
+    });
+  });
 });
 
 describe("parseContact", () => {
@@ -184,6 +209,50 @@ describe("quote email", () => {
     expect(text).toContain("Range shown to customer: £280 – £340");
     expect(text).toContain("No photos submitted.");
     expect(text).not.toContain("based on their photos");
+  });
+
+  it("shows regular cleaning frequency in the office email", () => {
+    const selection = {
+      service: "regular" as const,
+      size: "small" as const,
+      addons: { oven: false, linen: false, linenBeds: 0, fridge: false, sameDay: false },
+      frequency: "weekly" as const,
+    };
+    const assessment = standardAssessment("No photos were provided.");
+    const { text } = buildQuoteEmail(
+      record({
+        selection,
+        source: "no-photos",
+        photos: [],
+        assessment,
+        estimate: estimateFor(selection, assessment),
+      }),
+      { notAttached: [], uploadDir: "/srv/x" },
+    );
+    expect(text).toContain("Frequency: Weekly (−15% off regular clean)");
+    expect(text).toContain("Weekly discount (−15%): −£9.90");
+    expect(text).toContain("Midpoint: £56.10");
+
+    const fortnightly = { ...selection, frequency: "fortnightly" as const };
+    expect(
+      buildQuoteEmail(
+        record({ selection: fortnightly, estimate: estimateFor(fortnightly, assessment) }),
+        { notAttached: [], uploadDir: "/srv/x" },
+      ).text,
+    ).toContain("Frequency: Fortnightly (−10% off regular clean)");
+
+    const oneOff = { ...selection, frequency: "one_off" as const };
+    expect(
+      buildQuoteEmail(record({ selection: oneOff, estimate: estimateFor(oneOff, assessment) }), {
+        notAttached: [],
+        uploadDir: "/srv/x",
+      }).text,
+    ).toContain("Frequency: One-off");
+  });
+
+  it("does not mention frequency for non-regular services", () => {
+    const { text } = buildQuoteEmail(record(), { notAttached: [], uploadDir: "/srv/x" });
+    expect(text).not.toContain("Frequency:");
   });
 
   it("keeps the photo wording for photo requests", () => {

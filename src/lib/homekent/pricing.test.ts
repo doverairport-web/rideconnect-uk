@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   basePriceFor,
   calculateEstimate,
+  formatGbp,
+  FREQUENCY_BADGES,
+  FREQUENCY_LABELS,
   isValidSizeForService,
   normaliseAddons,
   PricingError,
@@ -244,5 +247,115 @@ describe("standardEstimate (no-photo and hero guide price)", () => {
 
   it("rejects sizes that do not belong to the service", () => {
     expect(() => standardEstimate("airbnb", "small")).toThrow(PricingError);
+  });
+});
+
+describe("regular cleaning frequency", () => {
+  it("uses British English labels and savings badges", () => {
+    expect(FREQUENCY_LABELS.weekly).toBe("Weekly");
+    expect(FREQUENCY_LABELS.fortnightly).toBe("Fortnightly");
+    expect(FREQUENCY_LABELS.one_off).toBe("One-off");
+    expect(FREQUENCY_BADGES.weekly).toBe("Save 15%");
+    expect(FREQUENCY_BADGES.fortnightly).toBe("Save 10%");
+    expect(formatGbp(-9.9)).toBe("−£9.90");
+  });
+
+  it("defaults to one-off with the standard base price", () => {
+    const small = priced({ service: "regular", size: "small", conditionLevel: 1 });
+    expect(small.frequency).toBe("one_off");
+    expect(small.frequencyDiscount).toBe(0);
+    expect(small.basePrice).toBe(66);
+    expect(small.midpoint).toBe(66);
+    expect(small.breakdown).toEqual([{ label: "Regular cleaning — 1–2 bed / 1 bath", amount: 66 }]);
+
+    expect(priced({ service: "regular", size: "medium", conditionLevel: 1 }).midpoint).toBe(88);
+    expect(priced({ service: "regular", size: "large", conditionLevel: 1 }).midpoint).toBe(110);
+  });
+
+  it("takes 15% off the regular base price for weekly visits", () => {
+    const e = priced({ service: "regular", size: "small", conditionLevel: 1, frequency: "weekly" });
+    expect(e.frequency).toBe("weekly");
+    expect(e.frequencyDiscount).toBe(9.9);
+    expect(e.midpoint).toBe(56.1);
+    expect(e.min).toBe(50);
+    expect(e.max).toBe(60);
+    expect(e.breakdown).toEqual([
+      { label: "Regular cleaning — 1–2 bed / 1 bath", amount: 66 },
+      { label: "Weekly discount (−15%)", amount: -9.9 },
+    ]);
+  });
+
+  it("takes 10% off the regular base price for fortnightly visits", () => {
+    const e = priced({ service: "regular", size: "medium", conditionLevel: 1, frequency: "fortnightly" });
+    expect(e.frequencyDiscount).toBe(8.8);
+    expect(e.midpoint).toBe(79.2);
+    expect(e.min).toBe(70);
+    expect(e.max).toBe(85);
+    expect(e.breakdown[1]).toEqual({ label: "Fortnightly discount (−10%)", amount: -8.8 });
+  });
+
+  it("applies the condition multiplier after the frequency discount and leaves add-ons unchanged", () => {
+    const e = priced({
+      service: "regular",
+      size: "small",
+      conditionLevel: 2,
+      frequency: "weekly",
+      addons: { oven: true, fridge: true, sameDay: true },
+    });
+    expect(e.frequencyDiscount).toBe(9.9);
+    expect(e.conditionAdjustment).toBe(11.22);
+    expect(e.addonsTotal).toBe(90);
+    expect(e.midpoint).toBe(157.32);
+    expect(e.min).toBe(140);
+    expect(e.max).toBe(175);
+    expect(e.breakdown.map((line) => line.label)).toEqual([
+      "Regular cleaning — 1–2 bed / 1 bath",
+      "Weekly discount (−15%)",
+      "Moderate condition (×1.2)",
+      "Oven detail",
+      "Inside fridge/freezer",
+      "Same-day / urgent",
+    ]);
+  });
+
+  it("ignores frequency discounts for every non-regular service", () => {
+    for (const service of ["deep", "eot", "holiday"] as const) {
+      for (const size of ["small", "medium", "large"] as const) {
+        const baseline = priced({ service, size, conditionLevel: 1 });
+        const spoofed = priced({ service, size, conditionLevel: 1, frequency: "weekly" });
+        expect(spoofed.midpoint).toBe(baseline.midpoint);
+        expect(spoofed.frequency).toBeUndefined();
+        expect(spoofed.frequencyDiscount).toBe(0);
+        expect(spoofed.breakdown).toEqual(baseline.breakdown);
+      }
+    }
+    const airbnb = priced({ service: "airbnb", size: "2b2ba", conditionLevel: 1, frequency: "fortnightly" });
+    expect(airbnb.midpoint).toBe(75);
+    expect(airbnb.frequency).toBeUndefined();
+  });
+
+  it("treats unknown frequency values as one-off for regular cleaning", () => {
+    const e = priced({ service: "regular", size: "small", conditionLevel: 1, frequency: "biweekly" });
+    expect(e.frequency).toBe("one_off");
+    expect(e.midpoint).toBe(66);
+  });
+
+  it("keeps the ±10% range on £5 boundaries after a frequency discount", () => {
+    for (const size of ["small", "medium", "large"] as const) {
+      for (const frequency of ["weekly", "fortnightly", "one_off"] as const) {
+        const e = priced({ service: "regular", size, conditionLevel: 1, frequency, addons: { oven: true } });
+        expect(e.min % 5).toBe(0);
+        expect(e.max % 5).toBe(0);
+        expect(e.min).toBeLessThanOrEqual(e.midpoint);
+        expect(e.max).toBeGreaterThanOrEqual(e.midpoint);
+      }
+    }
+  });
+
+  it("passes frequency through the no-photo standard estimate", () => {
+    const weekly = standardEstimate("regular", "large", undefined, "weekly");
+    expect(weekly.midpoint).toBe(93.5);
+    expect(weekly.frequencyDiscount).toBe(16.5);
+    expect(standardEstimate("deep", "small", undefined, "weekly").midpoint).toBe(200);
   });
 });

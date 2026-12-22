@@ -8,8 +8,13 @@ import {
   basePriceFor,
   calculateEstimate,
   CONDITION_LABELS,
+  DEFAULT_FREQUENCY,
   formatGbp,
   formatHours,
+  FREQUENCY_BADGES,
+  FREQUENCY_IDS,
+  FREQUENCY_LABELS,
+  isRecurringFrequency,
   isValidSizeForService,
   MAX_LINEN_BEDS,
   normaliseAddons,
@@ -20,6 +25,7 @@ import {
   standardEstimate,
   type AddonSelection,
   type Estimate,
+  type FrequencyId,
   type PricedEstimate,
   type ServiceId,
   type SizeId,
@@ -111,12 +117,14 @@ function sourceNotice(source: AssessmentSource): string | null {
 export function HomeKentQuoteWizard({
   initialService,
   initialSize,
+  initialFrequency,
   initialMode = "start",
   variant = "page",
   id,
 }: {
   initialService?: ServiceId;
   initialSize?: SizeId;
+  initialFrequency?: FrequencyId;
   initialMode?: QuoteEntryMode;
   /** `embedded` is the compact homepage hero card; `page` is the standalone `/quote` layout. */
   variant?: "page" | "embedded";
@@ -130,6 +138,11 @@ export function HomeKentQuoteWizard({
   const [service, setService] = useState<ServiceId | null>(initialService ?? (embedded ? "regular" : null));
   const [size, setSize] = useState<SizeId | null>(
     canSkipAhead ? (initialSize ?? null) : embedded && !initialService ? "small" : null,
+  );
+  const [frequency, setFrequency] = useState<FrequencyId>(
+    initialService === "regular" || (!initialService && embedded)
+      ? (initialFrequency ?? DEFAULT_FREQUENCY)
+      : DEFAULT_FREQUENCY,
   );
   const [addons, setAddons] = useState<Addons>(NO_ADDONS);
   const [stepError, setStepError] = useState("");
@@ -291,6 +304,7 @@ export function HomeKentQuoteWizard({
       body.set("service", service);
       body.set("size", size);
       body.set("addons", JSON.stringify(addons));
+      if (service === "regular") body.set("frequency", frequency);
       photos.forEach((photo, index) => body.append("photos", photo.blob, `photo-${index + 1}.jpg`));
       const response = await fetch("/api/homekent/estimate", { method: "POST", body });
       const data = await response.json().catch(() => null);
@@ -323,15 +337,16 @@ export function HomeKentQuoteWizard({
       service,
       size,
       addons,
+      frequency: service === "regular" ? frequency : undefined,
       conditionLevel: result.assessment.conditionLevel,
       needsManualQuote: result.assessment.needsManualQuote,
     });
-  }, [result, service, size, addons]);
+  }, [result, service, size, addons, frequency]);
 
   const instantEstimate: PricedEstimate | null = useMemo(() => {
     if (!service || !size || !isValidSizeForService(service, size)) return null;
-    return standardEstimate(service, size, addons);
-  }, [service, size, addons]);
+    return standardEstimate(service, size, addons, service === "regular" ? frequency : undefined);
+  }, [service, size, addons, frequency]);
 
   const liveGuide: PricedEstimate | null = instantEstimate;
 
@@ -359,8 +374,23 @@ export function HomeKentQuoteWizard({
     };
     const requestRef = noPhotos || !result ? (requestIdRef.current ??= newRequestId()) : result.estimateId;
     const body = noPhotos
-      ? { mode: "no-photos", requestId: requestRef, service, size, addons, ...contact }
-      : { estimateId: requestRef, service, size, addons, ...contact };
+      ? {
+          mode: "no-photos",
+          requestId: requestRef,
+          service,
+          size,
+          addons,
+          ...(service === "regular" ? { frequency } : {}),
+          ...contact,
+        }
+      : {
+          estimateId: requestRef,
+          service,
+          size,
+          addons,
+          ...(service === "regular" ? { frequency } : {}),
+          ...contact,
+        };
     try {
       const response = await fetch("/api/homekent/quote", {
         method: "POST",
@@ -454,6 +484,26 @@ export function HomeKentQuoteWizard({
               </fieldset>
             ) : null}
 
+            {service === "regular" ? (
+              <fieldset className={embedded ? "mt-3" : "mt-8"}>
+                <legend className="text-sm font-bold text-homekent-navy">Cleaning frequency</legend>
+                <div className={`mt-2 grid grid-cols-3 ${embedded ? "gap-1.5" : "mt-3 gap-2"}`}>
+                  {FREQUENCY_IDS.map((frequencyId) => (
+                    <FrequencyPill
+                      key={frequencyId}
+                      value={frequencyId}
+                      checked={frequency === frequencyId}
+                      onChange={() => {
+                        setFrequency(frequencyId);
+                        setStepError("");
+                      }}
+                      compact={embedded}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+
             <fieldset className={embedded ? "mt-3" : "mt-8"}>
               <legend className="text-sm font-bold text-homekent-navy">
                 Extras <span className="font-normal text-homekent-muted">(optional)</span>
@@ -525,6 +575,9 @@ export function HomeKentQuoteWizard({
                 </p>
                 <p className="text-xs text-white/75">
                   About {formatHours(liveGuide.hours)} · standard condition
+                  {isRecurringFrequency(liveGuide.frequency)
+                    ? ` · ${FREQUENCY_LABELS[liveGuide.frequency].toLowerCase()}, per visit`
+                    : ""}
                   {liveGuide.addonsTotal > 0 ? " · including extras" : ""}
                 </p>
               </div>
@@ -1069,6 +1122,50 @@ function OptionCard(props: {
   );
 }
 
+function FrequencyPill(props: {
+  value: FrequencyId;
+  checked: boolean;
+  onChange: () => void;
+  compact?: boolean;
+}) {
+  const id = `hk-frequency-${props.value}`;
+  const badge = FREQUENCY_BADGES[props.value];
+  const label = badge ? `${FREQUENCY_LABELS[props.value]} · ${badge}` : FREQUENCY_LABELS[props.value];
+  return (
+    <div className="relative min-w-0">
+      <input
+        type="radio"
+        id={id}
+        name="frequency"
+        value={props.value}
+        checked={props.checked}
+        onChange={props.onChange}
+        className="peer sr-only"
+      />
+      <label
+        htmlFor={id}
+        aria-label={label}
+        className={`flex h-full min-w-0 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-center transition hover:border-homekent-gold/60 peer-checked:border-homekent-gold peer-checked:bg-homekent-gold/10 peer-focus-visible:ring-2 peer-focus-visible:ring-homekent-navy peer-focus-visible:ring-offset-2 ${
+          props.checked ? "border-homekent-gold bg-homekent-gold/10" : "border-homekent-navy/10 bg-white"
+        } ${props.compact ? "min-h-10 px-1.5 py-1.5" : "min-h-12 px-2 py-2"}`}
+      >
+        <span className={`font-semibold text-homekent-navy ${props.compact ? "text-[11px] leading-tight" : "text-sm"}`}>
+          {FREQUENCY_LABELS[props.value]}
+        </span>
+        {badge ? (
+          <span className={`font-bold text-homekent-gold ${props.compact ? "text-[10px] leading-tight" : "text-xs"}`}>
+            {badge}
+          </span>
+        ) : (
+          <span className={`text-homekent-muted ${props.compact ? "text-[10px] leading-tight" : "text-xs"}`}>
+            Standard price
+          </span>
+        )}
+      </label>
+    </div>
+  );
+}
+
 function AddonCheckbox(props: {
   id: string;
   label: string;
@@ -1216,7 +1313,12 @@ function GuidePriceCard({
       <p className={`mt-1 font-serif font-bold ${compact ? "text-3xl" : "text-4xl sm:text-5xl"}`}>
         {formatGbp(estimate.min)} – {formatGbp(estimate.max)}
       </p>
-      <p className="mt-2 text-sm text-white/80">Estimated time: about {formatHours(estimate.hours)} of cleaning</p>
+      <p className="mt-2 text-sm text-white/80">
+        Estimated time: about {formatHours(estimate.hours)} of cleaning
+        {isRecurringFrequency(estimate.frequency)
+          ? ` · ${FREQUENCY_LABELS[estimate.frequency].toLowerCase()}, per visit`
+          : ""}
+      </p>
       <dl className="mt-5 space-y-2 border-t border-white/15 pt-4 text-sm">
         {estimate.breakdown.map((line) => (
           <div key={line.label} className="flex justify-between gap-4">

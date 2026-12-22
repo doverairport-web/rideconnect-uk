@@ -37,6 +37,31 @@ describe("parseQuoteSearchParams", () => {
     });
   });
 
+  it("prefills a valid frequency only for regular cleaning", () => {
+    expect(parseQuoteSearchParams({ service: "regular", size: "small", frequency: "weekly" })).toEqual({
+      service: "regular",
+      size: "small",
+      frequency: "weekly",
+      mode: "start",
+    });
+    expect(
+      parseQuoteSearchParams({ service: "regular", size: "medium", frequency: "fortnightly", mode: "no-photos" }),
+    ).toMatchObject({ frequency: "fortnightly", mode: "no-photos" });
+    expect(parseQuoteSearchParams({ service: "regular", frequency: "one_off" }).frequency).toBe("one_off");
+  });
+
+  it("ignores invalid frequency values and frequency on non-regular services", () => {
+    expect(parseQuoteSearchParams({ service: "regular", size: "small", frequency: "biweekly" }).frequency).toBeUndefined();
+    expect(parseQuoteSearchParams({ service: "regular", size: "small", frequency: "WEEKLY" }).frequency).toBeUndefined();
+    expect(parseQuoteSearchParams({ service: "deep", size: "small", frequency: "weekly" }).frequency).toBeUndefined();
+    expect(parseQuoteSearchParams({ service: "airbnb", size: "2b2ba", frequency: "fortnightly" })).toEqual({
+      service: "airbnb",
+      size: "2b2ba",
+      mode: "start",
+    });
+    expect(parseQuoteSearchParams({ frequency: "weekly" }).frequency).toBeUndefined();
+  });
+
   it("falls back to defaults for unknown or malformed values", () => {
     const fallback = { service: undefined, size: undefined, mode: "start" };
     expect(parseQuoteSearchParams({})).toEqual(fallback);

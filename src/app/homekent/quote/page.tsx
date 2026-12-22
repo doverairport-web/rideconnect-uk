@@ -66,9 +66,10 @@ export default async function HomeKentQuotePage({ searchParams }: Props) {
           </p>
           <div className="mt-6">
             <HomeKentQuoteWizard
-              key={`${entry.service ?? ""}:${entry.size ?? ""}:${entry.mode}`}
+              key={`${entry.service ?? ""}:${entry.size ?? ""}:${entry.frequency ?? ""}:${entry.mode}`}
               initialService={entry.service}
               initialSize={entry.size}
+              initialFrequency={entry.frequency}
               initialMode={entry.mode}
             />
           </div>
