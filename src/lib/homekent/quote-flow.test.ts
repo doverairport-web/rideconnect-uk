@@ -11,8 +11,17 @@ import {
   type QuoteRecord,
 } from "./estimate-record";
 import { buildQuoteEmail, splitAttachments } from "./quote-email";
-import { createRateLimiter } from "./rate-limit";
-import { detectImageType, isValidEstimateId, newEstimateId } from "./uploads";
+import { clientIp, createRateLimiter } from "./rate-limit";
+import {
+  claimQuoteSend,
+  createEstimateDir,
+  detectImageType,
+  isValidEstimateId,
+  markQuoteSent,
+  newEstimateId,
+  releaseQuoteSend,
+  SEND_LOCK_STALE_MS,
+} from "./uploads";
 import { parseVisionAssessment } from "./vision";
 
 describe("parseVisionAssessment", () => {
@@ -177,6 +186,53 @@ describe("rate limiter", () => {
     expect(limiter.check("1.2.3.4", 20)).toEqual({ allowed: false, retryAfterSeconds: 1 });
     expect(limiter.check("5.6.7.8", 20).allowed).toBe(true);
     expect(limiter.check("1.2.3.4", 1001).allowed).toBe(true);
+  });
+});
+
+describe("clientIp", () => {
+  const req = (headers: Record<string, string>) => new Request("http://x", { headers });
+
+  it("uses the proxy-appended (rightmost) forwarded address", () => {
+    expect(clientIp(req({ "x-forwarded-for": "6.6.6.6, 203.0.113.7" }))).toBe("203.0.113.7");
+    expect(clientIp(req({ "x-forwarded-for": "203.0.113.7" }))).toBe("203.0.113.7");
+    expect(clientIp(req({ "x-real-ip": "198.51.100.2" }))).toBe("198.51.100.2");
+    expect(clientIp(req({}))).toBe("unknown");
+  });
+});
+
+describe("quote send lock", () => {
+  const previousDir = process.env.HOMEKENT_UPLOAD_DIR;
+  let dir = "";
+  afterEach(async () => {
+    process.env.HOMEKENT_UPLOAD_DIR = previousDir;
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  it("lets exactly one concurrent submission send", async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), "hk-lock-"));
+    process.env.HOMEKENT_UPLOAD_DIR = dir;
+    const id = newEstimateId();
+    await createEstimateDir(id);
+
+    const results = await Promise.all(Array.from({ length: 5 }, () => claimQuoteSend(id)));
+    expect(results.filter((r) => r === "claimed")).toHaveLength(1);
+    expect(results.filter((r) => r === "busy")).toHaveLength(4);
+
+    await markQuoteSent(id);
+    expect(await claimQuoteSend(id, Date.now() + SEND_LOCK_STALE_MS * 10)).toBe("sent");
+  });
+
+  it("allows a retry after a failed send or a stale pending lock", async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), "hk-lock-"));
+    process.env.HOMEKENT_UPLOAD_DIR = dir;
+    const id = newEstimateId();
+    await createEstimateDir(id);
+
+    expect(await claimQuoteSend(id)).toBe("claimed");
+    await releaseQuoteSend(id);
+    expect(await claimQuoteSend(id)).toBe("claimed");
+    expect(await claimQuoteSend(id)).toBe("busy");
+    expect(await claimQuoteSend(id, Date.now() + SEND_LOCK_STALE_MS + 1000)).toBe("claimed");
   });
 });
 

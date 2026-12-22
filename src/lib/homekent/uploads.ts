@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export const MAX_PHOTOS = 8;
@@ -77,6 +77,41 @@ export async function readEstimateJson<T>(id: string, name: "estimate.json" | "q
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
+}
+
+const SEND_LOCK = "quote.lock";
+export const SEND_LOCK_STALE_MS = 5 * 60 * 1000;
+
+/**
+ * Exclusive claim on sending the office email for an estimate, so concurrent
+ * or repeated submissions never email twice. The lock file holds "pending"
+ * while sending and "sent" afterwards; a pending lock older than
+ * SEND_LOCK_STALE_MS (crashed process) can be reclaimed.
+ */
+export async function claimQuoteSend(id: string, now = Date.now()): Promise<"claimed" | "sent" | "busy"> {
+  const lockPath = path.join(estimateDir(id), SEND_LOCK);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await writeFile(lockPath, "pending", { flag: "wx", mode: 0o640 });
+      return "claimed";
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    const state = (await readFile(lockPath, "utf8").catch(() => "")).trim();
+    if (state === "sent") return "sent";
+    const info = await stat(lockPath).catch(() => null);
+    if (!info || now - info.mtimeMs <= SEND_LOCK_STALE_MS) return "busy";
+    await rm(lockPath, { force: true });
+  }
+  return "busy";
+}
+
+export async function markQuoteSent(id: string) {
+  await writeFile(path.join(estimateDir(id), SEND_LOCK), "sent", { mode: 0o640 });
+}
+
+export async function releaseQuoteSend(id: string) {
+  await rm(path.join(estimateDir(id), SEND_LOCK), { force: true });
 }
 
 export type StoredPhoto = { filename: string; path: string; size: number; mimeType: string };

@@ -4,16 +4,21 @@ import {
   estimateFor,
   parseContact,
   parseSelection,
+  type ContactDetails,
   type EstimateRecord,
   type QuoteRecord,
+  type QuoteSelection,
 } from "@/lib/homekent/estimate-record";
 import { attachmentLimitBytes, buildQuoteEmail, splitAttachments } from "@/lib/homekent/quote-email";
 import { clientIp, createRateLimiter } from "@/lib/homekent/rate-limit";
 import {
+  claimQuoteSend,
   estimateDir,
   isValidEstimateId,
   listPhotos,
+  markQuoteSent,
   readEstimateJson,
+  releaseQuoteSend,
   writeEstimateJson,
 } from "@/lib/homekent/uploads";
 import { NextResponse } from "next/server";
@@ -75,14 +80,6 @@ async function handlePhotoQuote(body: PhotoQuoteBody) {
     );
   }
 
-  const previous = await readEstimateJson<QuoteRecord>(id, "quote.json");
-  if (previous?.email.sent) {
-    return NextResponse.json({
-      ok: true,
-      message: "We've already received this request — we'll be in touch shortly.",
-    });
-  }
-
   // Customers may tick suggested extras on the estimate screen; the price is
   // always recomputed here from the stored photo assessment.
   const selectionResult =
@@ -93,15 +90,38 @@ async function handlePhotoQuote(body: PhotoQuoteBody) {
     return NextResponse.json({ ok: false, error: selectionResult.error }, { status: 400 });
   }
 
+  const claim = await claimQuoteSend(id);
+  if (claim !== "claimed") {
+    return NextResponse.json({
+      ok: true,
+      reference: id,
+      message: "We've already received this request — we'll be in touch shortly.",
+    });
+  }
+
+  try {
+    return await sendPhotoQuote(id, stored, selectionResult.selection, contactResult.contact);
+  } catch (error) {
+    await releaseQuoteSend(id).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function sendPhotoQuote(
+  id: string,
+  stored: EstimateRecord,
+  selection: QuoteSelection,
+  contact: ContactDetails,
+) {
   const photos = await listPhotos(id);
   const { attached, notAttached } = splitAttachments(photos, attachmentLimitBytes());
 
   const record: QuoteRecord = {
     id,
     submittedAt: new Date().toISOString(),
-    contact: contactResult.contact,
-    selection: selectionResult.selection,
-    estimate: estimateFor(selectionResult.selection, stored.assessment),
+    contact,
+    selection,
+    estimate: estimateFor(selection, stored.assessment),
     source: stored.source,
     assessment: stored.assessment,
     photos: photos.map((photo) => photo.filename),
@@ -130,8 +150,6 @@ async function handlePhotoQuote(body: PhotoQuoteBody) {
         contentType: photo.mimeType,
       })),
     });
-    record.email = { ...record.email, sent: true, sentAt: new Date().toISOString() };
-    await writeEstimateJson(id, "quote.json", record);
   } catch (error) {
     record.email = {
       ...record.email,
@@ -141,6 +159,13 @@ async function handlePhotoQuote(body: PhotoQuoteBody) {
     console.error(`[homekent/quote] email failed for ${id}: ${record.email.error}`);
     throw error;
   }
+
+  // The email is out: never let a bookkeeping failure trigger a resend.
+  record.email = { ...record.email, sent: true, sentAt: new Date().toISOString() };
+  await markQuoteSent(id).catch((error) => console.error(`[homekent/quote] lock update failed for ${id}`, error));
+  await writeEstimateJson(id, "quote.json", record).catch((error) =>
+    console.error(`[homekent/quote] quote.json update failed for ${id}`, error),
+  );
 
   return NextResponse.json({
     ok: true,
@@ -211,16 +236,8 @@ function publicSendError(error: unknown): string {
     console.error("[homekent/quote] storage error", error);
     return `Could not save your request right now. Please email ${HOMEKENT_EMAIL} or call us instead.`;
   }
-  if (error instanceof Error) {
-    if (/not configured/i.test(error.message)) {
-      return `Could not send your message right now. Please email ${HOMEKENT_EMAIL} or call us instead.`;
-    }
-    if (/550|SMTP|mailfrom|authentication|Message failed/i.test(error.message)) {
-      return `Could not send your message right now. Please email ${HOMEKENT_EMAIL} or call us instead.`;
-    }
-    return error.message;
-  }
-  return "Could not send your message. Please call us instead.";
+  console.error("[homekent/quote] send error", error);
+  return `Could not send your message right now. Please email ${HOMEKENT_EMAIL} or call us instead.`;
 }
 
 export async function POST(request: Request) {
