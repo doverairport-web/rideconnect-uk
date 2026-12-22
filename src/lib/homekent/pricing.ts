@@ -201,11 +201,6 @@ export function resolveFrequency(service: ServiceId, frequency: unknown): Freque
   return isFrequencyId(frequency) ? frequency : DEFAULT_FREQUENCY;
 }
 
-export function frequencyDiscountRate(service: ServiceId, frequency: unknown): number {
-  const resolved = resolveFrequency(service, frequency);
-  return resolved ? FREQUENCY_DISCOUNTS[resolved] : 0;
-}
-
 export function frequencyDiscountLabel(frequency: FrequencyId): string {
   const percent = Math.round(FREQUENCY_DISCOUNTS[frequency] * 100);
   return `${FREQUENCY_LABELS[frequency]} discount (−${percent}%)`;

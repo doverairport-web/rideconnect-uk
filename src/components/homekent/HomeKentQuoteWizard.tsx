@@ -425,7 +425,7 @@ export function HomeKentQuoteWizard({
     >
       {step < 3 ? <StepIndicator step={step} photosSkipped={step === 2 && noPhotos} compact={embedded} /> : null}
 
-      <div className={embedded ? "p-3.5 sm:p-4" : "p-5 sm:p-8"}>
+      <div className={embedded ? "p-3 sm:p-3.5" : "p-5 sm:p-8"}>
         {step === 0 ? (
           <form onSubmit={submitStepOne} noValidate aria-labelledby="hk-step-heading">
             {embedded ? (
@@ -435,9 +435,9 @@ export function HomeKentQuoteWizard({
               What would you like cleaned?
             </StepHeading>
 
-            <fieldset className={embedded ? "mt-3" : "mt-6"}>
+            <fieldset className={embedded ? "mt-2" : "mt-6"}>
               <legend className="text-sm font-bold text-homekent-navy">Service</legend>
-              <div className={`mt-2 grid gap-2 ${embedded ? "grid-cols-2" : "mt-3 gap-3 sm:grid-cols-2"}`}>
+              <div className={`mt-2 grid ${embedded ? "grid-cols-2 gap-1.5" : "mt-3 gap-3 sm:grid-cols-2"}`}>
                 {SERVICE_IDS.map((serviceId) => (
                   <OptionCard
                     key={serviceId}
@@ -454,14 +454,14 @@ export function HomeKentQuoteWizard({
             </fieldset>
 
             {service ? (
-              <fieldset className={embedded ? "mt-3" : "mt-8"}>
+              <fieldset className={embedded ? "mt-2" : "mt-8"}>
                 <legend className="text-sm font-bold text-homekent-navy">Property size</legend>
                 <div
-                  className={`mt-2 grid gap-2 ${
+                  className={`mt-2 grid ${
                     embedded
                       ? sizesForService(service).length === 3
-                        ? "grid-cols-2 lg:grid-cols-3"
-                        : "grid-cols-2"
+                        ? "grid-cols-2 gap-1.5 lg:grid-cols-3"
+                        : "grid-cols-2 gap-1.5"
                       : "mt-3 gap-3 sm:grid-cols-2"
                   }`}
                 >
@@ -485,7 +485,7 @@ export function HomeKentQuoteWizard({
             ) : null}
 
             {service === "regular" ? (
-              <fieldset className={embedded ? "mt-3" : "mt-8"}>
+              <fieldset className={embedded ? "mt-2" : "mt-8"}>
                 <legend className="text-sm font-bold text-homekent-navy">Cleaning frequency</legend>
                 <div className={`mt-2 grid grid-cols-3 ${embedded ? "gap-1.5" : "mt-3 gap-2"}`}>
                   {FREQUENCY_IDS.map((frequencyId) => (
@@ -504,11 +504,11 @@ export function HomeKentQuoteWizard({
               </fieldset>
             ) : null}
 
-            <fieldset className={embedded ? "mt-3" : "mt-8"}>
+            <fieldset className={embedded ? "mt-2" : "mt-8"}>
               <legend className="text-sm font-bold text-homekent-navy">
                 Extras <span className="font-normal text-homekent-muted">(optional)</span>
               </legend>
-              <div className={`${embedded ? "mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2" : "mt-3 space-y-2"}`}>
+              <div className={`${embedded ? "mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2" : "mt-3 space-y-2"}`}>
                 <AddonCheckbox
                   id="oven"
                   label={ADDON_LABELS.oven}
@@ -568,9 +568,9 @@ export function HomeKentQuoteWizard({
             </fieldset>
 
             {embedded && liveGuide ? (
-              <div className="mt-3 rounded-xl bg-homekent-navy px-4 py-2.5 text-white" aria-live="polite">
+              <div className="mt-2 rounded-xl bg-homekent-navy px-3.5 py-2 text-white" aria-live="polite">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-homekent-gold">Standard guide price</p>
-                <p className="font-serif text-2xl font-bold">
+                <p className="font-serif text-xl font-bold">
                   {formatGbp(liveGuide.min)} – {formatGbp(liveGuide.max)}
                 </p>
                 <p className="text-xs text-white/75">
@@ -585,18 +585,18 @@ export function HomeKentQuoteWizard({
 
             <ErrorMessage message={stepError} />
 
-            <div className={`border-t border-homekent-navy/10 ${embedded ? "mt-3 pt-3" : "mt-8 pt-6"}`}>
-              <div className={`flex flex-col gap-2 ${embedded ? "" : "gap-3 sm:flex-row-reverse sm:items-center sm:justify-start"}`}>
+            <div className={`border-t border-homekent-navy/10 ${embedded ? "mt-2 pt-2" : "mt-8 pt-6"}`}>
+              <div className={`flex flex-col gap-2 ${embedded ? "lg:grid lg:grid-cols-2" : "gap-3 sm:flex-row-reverse sm:items-center sm:justify-start"}`}>
                 <button
                   type="submit"
-                  className={`${primaryButton} w-full ${embedded ? "min-h-11 py-2.5" : "sm:w-auto"}`}
+                  className={`${primaryButton} w-full ${embedded ? "min-h-10 px-3 py-2 text-[11px] leading-tight lg:text-xs" : "sm:w-auto"}`}
                 >
                   Next: Add photos (recommended)
                 </button>
                 <button
                   type="button"
                   onClick={showNoPhotoEstimate}
-                  className={`${secondaryButton} w-full ${embedded ? "min-h-11 py-2.5" : "sm:w-auto"}`}
+                  className={`${secondaryButton} w-full ${embedded ? "min-h-10 px-3 py-2 text-[11px] leading-tight lg:text-xs" : "sm:w-auto"}`}
                 >
                   Get instant estimate without photos
                 </button>
@@ -1030,7 +1030,7 @@ function StepIndicator({
           <li
             key={stepLabel}
             aria-current={state === "current" ? "step" : undefined}
-            className={`flex flex-1 items-center justify-center gap-1.5 px-1.5 ${compact ? "py-1.5" : "gap-2 px-2 py-3"} ${
+            className={`flex flex-1 items-center justify-center gap-1.5 px-1.5 ${compact ? "py-1" : "gap-2 px-2 py-3"} ${
               state === "current"
                 ? "border-b-2 border-homekent-gold text-homekent-navy"
                 : state === "done"
@@ -1102,7 +1102,7 @@ function OptionCard(props: {
       <label
         htmlFor={id}
         className={`flex cursor-pointer items-start rounded-xl border-2 border-homekent-navy/10 bg-white transition hover:border-homekent-gold/60 peer-checked:border-homekent-gold peer-checked:bg-homekent-gold/10 peer-focus-visible:ring-2 peer-focus-visible:ring-homekent-navy peer-focus-visible:ring-offset-2 ${
-          props.compact ? "min-h-10 items-center gap-2 px-2.5 py-1.5" : "min-h-16 gap-3 px-4 py-3"
+          props.compact ? "min-h-9 items-center gap-2 px-2.5 py-1" : "min-h-16 gap-3 px-4 py-3"
         }`}
       >
         <span
@@ -1147,7 +1147,7 @@ function FrequencyPill(props: {
         aria-label={label}
         className={`flex h-full min-w-0 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-center transition hover:border-homekent-gold/60 peer-checked:border-homekent-gold peer-checked:bg-homekent-gold/10 peer-focus-visible:ring-2 peer-focus-visible:ring-homekent-navy peer-focus-visible:ring-offset-2 ${
           props.checked ? "border-homekent-gold bg-homekent-gold/10" : "border-homekent-navy/10 bg-white"
-        } ${props.compact ? "min-h-10 px-1.5 py-1.5" : "min-h-12 px-2 py-2"}`}
+        } ${props.compact ? "min-h-9 px-1.5 py-1" : "min-h-12 px-2 py-2"}`}
       >
         <span className={`font-semibold text-homekent-navy ${props.compact ? "text-[11px] leading-tight" : "text-sm"}`}>
           {FREQUENCY_LABELS[props.value]}
@@ -1179,7 +1179,7 @@ function AddonCheckbox(props: {
     <label
       htmlFor={`hk-addon-${props.id}`}
       className={`flex cursor-pointer items-center gap-3 ${
-        props.compact ? "min-h-10 px-3 py-2" : "min-h-12 px-4 py-3"
+        props.compact ? "min-h-9 px-2.5 py-1.5" : "min-h-12 px-4 py-3"
       } ${props.bare ? "" : "rounded-lg border border-homekent-navy/10"}`}
     >
       <input
