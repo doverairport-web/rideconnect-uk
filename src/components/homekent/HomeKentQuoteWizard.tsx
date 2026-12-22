@@ -164,11 +164,26 @@ export function HomeKentQuoteWizard({
   const goTo = useCallback((next: Step) => {
     setStep(next);
     setStepError("");
-    requestAnimationFrame(() => {
-      if (!embedded) rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      headingRef.current?.focus({ preventScroll: true });
-    });
-  }, [embedded]);
+  }, []);
+
+  const stepScrollReady = useRef(false);
+  useEffect(() => {
+    if (!stepScrollReady.current) {
+      stepScrollReady.current = true;
+      return;
+    }
+    const root = rootRef.current;
+    const heading = headingRef.current;
+    if (!root) return;
+
+    const rect = (heading ?? root).getBoundingClientRect();
+    const stickyOffset = window.innerWidth >= 640 ? 144 : 208;
+    const headingInView = rect.bottom > stickyOffset && rect.top >= stickyOffset && rect.top < window.innerHeight - 24;
+    if (!embedded || !headingInView) {
+      root.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    heading?.focus({ preventScroll: true });
+  }, [step, embedded]);
 
   function chooseService(next: ServiceId) {
     setService(next);

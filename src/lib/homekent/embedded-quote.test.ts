@@ -59,4 +59,10 @@ describe("homepage hero quote wizard", () => {
     expect(wizard).toContain("defaultValue={saved.preferredDate}");
     expect(wizard).toContain("contactRef={contactRef}");
   });
+
+  it("brings the embedded wizard back into view when the step changes", () => {
+    expect(wizard).toContain("root.scrollIntoView({ behavior: \"smooth\", block: \"start\" })");
+    expect(wizard).toContain("if (!embedded || !headingInView)");
+    expect(wizard).not.toContain("if (!embedded) rootRef.current?.scrollIntoView");
+  });
 });
