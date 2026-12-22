@@ -1,6 +1,28 @@
 import { HOMEKENT_EMAIL, HOMEKENT_NAME } from "@/lib/homekent/brand";
 import { homekentSmtpConfigured, sendHomekentEmail } from "@/lib/homekent/email";
+import {
+  estimateFor,
+  parseContact,
+  parseSelection,
+  type EstimateRecord,
+  type QuoteRecord,
+} from "@/lib/homekent/estimate-record";
+import { attachmentLimitBytes, buildQuoteEmail, splitAttachments } from "@/lib/homekent/quote-email";
+import { clientIp, createRateLimiter } from "@/lib/homekent/rate-limit";
+import {
+  estimateDir,
+  isValidEstimateId,
+  listPhotos,
+  readEstimateJson,
+  writeEstimateJson,
+} from "@/lib/homekent/uploads";
 import { NextResponse } from "next/server";
+
+export const runtime = "nodejs";
+
+const limiter = createRateLimiter({ limit: 8, windowMs: 10 * 60 * 1000 });
+
+const FS_ERROR_CODES = new Set(["ENOENT", "EACCES", "EPERM", "ENOSPC", "EROFS", "EISDIR", "ENOTDIR", "EMFILE"]);
 
 type QuoteBody = {
   name?: string;
@@ -9,6 +31,123 @@ type QuoteBody = {
   service?: string;
   message?: string;
 };
+
+type PhotoQuoteBody = {
+  estimateId?: unknown;
+  service?: unknown;
+  size?: unknown;
+  addons?: unknown;
+  name?: unknown;
+  email?: unknown;
+  phone?: unknown;
+  postcode?: unknown;
+  preferredDate?: unknown;
+  notes?: unknown;
+};
+
+function quoteRecipient(): string {
+  return (
+    process.env.HOMEKENT_QUOTE_EMAIL?.trim() ||
+    process.env.HOMEKENT_EMAIL?.trim() ||
+    HOMEKENT_EMAIL
+  );
+}
+
+async function handlePhotoQuote(body: PhotoQuoteBody) {
+  if (!isValidEstimateId(body.estimateId)) {
+    return NextResponse.json(
+      { ok: false, error: "Your estimate has expired. Please start a new quote." },
+      { status: 400 },
+    );
+  }
+  const id = body.estimateId;
+
+  const contactResult = parseContact(body as Record<string, unknown>);
+  if (!contactResult.ok) {
+    return NextResponse.json({ ok: false, error: contactResult.error }, { status: 400 });
+  }
+
+  const stored = await readEstimateJson<EstimateRecord>(id, "estimate.json");
+  if (!stored) {
+    return NextResponse.json(
+      { ok: false, error: "Your estimate has expired. Please start a new quote." },
+      { status: 404 },
+    );
+  }
+
+  const previous = await readEstimateJson<QuoteRecord>(id, "quote.json");
+  if (previous?.email.sent) {
+    return NextResponse.json({
+      ok: true,
+      message: "We've already received this request — we'll be in touch shortly.",
+    });
+  }
+
+  // Customers may tick suggested extras on the estimate screen; the price is
+  // always recomputed here from the stored photo assessment.
+  const selectionResult =
+    body.service === undefined
+      ? ({ ok: true, selection: stored.selection } as const)
+      : parseSelection({ service: body.service, size: body.size, addons: body.addons });
+  if (!selectionResult.ok) {
+    return NextResponse.json({ ok: false, error: selectionResult.error }, { status: 400 });
+  }
+
+  const photos = await listPhotos(id);
+  const { attached, notAttached } = splitAttachments(photos, attachmentLimitBytes());
+
+  const record: QuoteRecord = {
+    id,
+    submittedAt: new Date().toISOString(),
+    contact: contactResult.contact,
+    selection: selectionResult.selection,
+    estimate: estimateFor(selectionResult.selection, stored.assessment),
+    source: stored.source,
+    assessment: stored.assessment,
+    photos: photos.map((photo) => photo.filename),
+    email: {
+      sent: false,
+      attached: attached.map((photo) => photo.filename),
+      notAttached: notAttached.map((photo) => photo.filename),
+    },
+  };
+
+  await writeEstimateJson(id, "quote.json", record);
+
+  try {
+    if (!homekentSmtpConfigured()) {
+      throw new Error("HomeKent email is not configured on the server.");
+    }
+    const email = buildQuoteEmail(record, { notAttached, uploadDir: estimateDir(id) });
+    await sendHomekentEmail({
+      to: quoteRecipient(),
+      subject: email.subject,
+      text: email.text,
+      replyTo: record.contact.email,
+      attachments: attached.map((photo) => ({
+        filename: `${id}-${photo.filename}`,
+        path: photo.path,
+        contentType: photo.mimeType,
+      })),
+    });
+    record.email = { ...record.email, sent: true, sentAt: new Date().toISOString() };
+    await writeEstimateJson(id, "quote.json", record);
+  } catch (error) {
+    record.email = {
+      ...record.email,
+      error: error instanceof Error ? error.message : String(error),
+    };
+    await writeEstimateJson(id, "quote.json", record).catch(() => undefined);
+    console.error(`[homekent/quote] email failed for ${id}: ${record.email.error}`);
+    throw error;
+  }
+
+  return NextResponse.json({
+    ok: true,
+    reference: id,
+    message: "Thank you — we've received your request and will be in touch shortly.",
+  });
+}
 
 function parseBody(body: QuoteBody) {
   const name = body.name?.trim();
@@ -39,10 +178,7 @@ async function sendQuoteEmail(data: {
     throw new Error("HomeKent email is not configured on the server.");
   }
 
-  const to =
-    process.env.HOMEKENT_QUOTE_EMAIL?.trim() ||
-    process.env.HOMEKENT_EMAIL?.trim() ||
-    HOMEKENT_EMAIL;
+  const to = quoteRecipient();
   const subject = `${HOMEKENT_NAME} quote request — ${data.service}`;
   const text = [
     `New quote request from ${HOMEKENT_NAME} website`,
@@ -65,6 +201,16 @@ async function sendQuoteEmail(data: {
 }
 
 function publicSendError(error: unknown): string {
+  if (
+    error instanceof SyntaxError ||
+    (error instanceof Error &&
+      "code" in error &&
+      typeof error.code === "string" &&
+      FS_ERROR_CODES.has(error.code))
+  ) {
+    console.error("[homekent/quote] storage error", error);
+    return `Could not save your request right now. Please email ${HOMEKENT_EMAIL} or call us instead.`;
+  }
   if (error instanceof Error) {
     if (/not configured/i.test(error.message)) {
       return `Could not send your message right now. Please email ${HOMEKENT_EMAIL} or call us instead.`;
@@ -78,8 +224,36 @@ function publicSendError(error: unknown): string {
 }
 
 export async function POST(request: Request) {
+  const rate = limiter.check(clientIp(request));
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Too many requests. Please wait a few minutes and try again." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+    );
+  }
+
   try {
-    const body = (await request.json()) as QuoteBody;
+    let raw: unknown;
+    try {
+      raw = await request.json();
+    } catch {
+      return NextResponse.json(
+        { ok: false, error: "Please fill in all required fields." },
+        { status: 400 },
+      );
+    }
+    if (!raw || typeof raw !== "object") {
+      return NextResponse.json(
+        { ok: false, error: "Please fill in all required fields." },
+        { status: 400 },
+      );
+    }
+
+    if ("estimateId" in raw) {
+      return await handlePhotoQuote(raw as PhotoQuoteBody);
+    }
+
+    const body = raw as QuoteBody;
     const data = parseBody(body);
 
     if (!data) {

@@ -17,6 +17,7 @@ export async function sendHomekentEmail(options: {
   subject: string;
   text: string;
   replyTo?: string;
+  attachments?: Array<{ filename: string; path: string; contentType?: string }>;
 }): Promise<void> {
   const smtpUser = process.env.HOMEKENT_SMTP_USER?.trim();
   const smtpPass = process.env.HOMEKENT_SMTP_PASS?.trim();
@@ -53,6 +54,7 @@ export async function sendHomekentEmail(options: {
         replyTo: options.replyTo,
         subject: options.subject,
         text: options.text,
+        attachments: options.attachments,
       });
       return;
     } catch (error) {
