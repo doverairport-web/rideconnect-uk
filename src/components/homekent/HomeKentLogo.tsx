@@ -3,11 +3,14 @@ import { HOMEKENT_NAME, HOMEKENT_TAGLINE } from "@/lib/homekent/brand";
 type HomeKentLogoProps = {
   variant?: "light" | "dark";
   showTagline?: boolean;
+  /** Hide the tagline on narrow phones so header actions stay on screen. */
+  compactOnMobile?: boolean;
 };
 
 export function HomeKentLogo({
   variant = "dark",
   showTagline = true,
+  compactOnMobile = false,
 }: HomeKentLogoProps) {
   const textColor = variant === "light" ? "text-white" : "text-homekent-navy";
   const taglineColor =
@@ -50,7 +53,7 @@ export function HomeKentLogo({
         </p>
         {showTagline ? (
           <p
-            className={`text-[10px] font-semibold uppercase tracking-[0.2em] ${taglineColor}`}
+            className={`text-[10px] font-semibold uppercase tracking-[0.2em] ${taglineColor} ${compactOnMobile ? "hidden sm:block" : ""}`}
           >
             {HOMEKENT_TAGLINE}
           </p>

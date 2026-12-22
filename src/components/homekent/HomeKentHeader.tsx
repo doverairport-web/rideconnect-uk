@@ -70,7 +70,7 @@ export async function HomeKentHeader() {
       <div className="border-b border-homekent-navy/10 bg-white shadow-sm">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <Link href={home} className="shrink-0">
-            <HomeKentLogo />
+            <HomeKentLogo compactOnMobile />
           </Link>
 
           <nav className="hidden items-center gap-7 text-xs font-semibold uppercase tracking-wider text-homekent-navy/80 lg:flex">
