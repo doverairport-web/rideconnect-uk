@@ -91,7 +91,16 @@ async function handlePhotoQuote(body: PhotoQuoteBody) {
   }
 
   const claim = await claimQuoteSend(id);
-  if (claim !== "claimed") {
+  if (claim === "busy") {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "We're still sending your request. Please wait a moment and try again.",
+      },
+      { status: 409, headers: { "Retry-After": "10" } },
+    );
+  }
+  if (claim === "sent") {
     return NextResponse.json({
       ok: true,
       reference: id,
