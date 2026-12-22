@@ -298,6 +298,13 @@ export function calculateEstimate(input: PricingInput): Estimate {
   };
 }
 
+/** Level 1 (1.0×) guide used whenever there are no photos to assess. */
+export function standardEstimate(service: ServiceId, size: SizeId, addons?: AddonSelection): PricedEstimate {
+  const estimate = calculateEstimate({ service, size, addons, conditionLevel: 1 });
+  if (estimate.kind !== "priced") throw new PricingError("Standard estimates are always priced.");
+  return estimate;
+}
+
 export function formatGbp(amount: number): string {
   return Number.isInteger(amount) ? `£${amount}` : `£${amount.toFixed(2)}`;
 }
