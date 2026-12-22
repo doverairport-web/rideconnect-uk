@@ -168,6 +168,30 @@ describe("quote email", () => {
     expect(text).not.toContain("Range shown to customer");
   });
 
+  it("marks no-photo requests as standard-condition guide estimates", () => {
+    const selection = record().selection;
+    const assessment = standardAssessment("No photos were provided.");
+    const { subject, text } = buildQuoteEmail(
+      record({ source: "no-photos", photos: [], assessment, estimate: estimateFor(selection, assessment) }),
+      { notAttached: [], uploadDir: "/srv/x" },
+    );
+    expect(subject).toBe("HomeKent instant quote (no photos) — Deep cleaning, 3 bed / 1–2 bath — £280–£340");
+    expect(text).toContain("NO PHOTOS ATTACHED");
+    expect(text).toContain("standard-condition guide estimate (Level 1, ×1.0)");
+    expect(text).toContain("Deep cleaning — 3 bed / 1–2 bath: £265");
+    expect(text).toContain("Oven detail: £45");
+    expect(text).toContain("Condition: Standard (Level 1, ×1.0)");
+    expect(text).toContain("Range shown to customer: £280 – £340");
+    expect(text).toContain("No photos submitted.");
+    expect(text).not.toContain("based on their photos");
+  });
+
+  it("keeps the photo wording for photo requests", () => {
+    const { text } = buildQuoteEmail(record(), { notAttached: [], uploadDir: "/srv/x" });
+    expect(text).not.toContain("NO PHOTOS ATTACHED");
+    expect(text).toContain("based on their photos");
+  });
+
   it("splits attachments by cumulative size", () => {
     const photo = (filename: string, size: number) => ({ filename, size, path: `/x/${filename}`, mimeType: "image/jpeg" });
     const result = splitAttachments([photo("a", 400), photo("b", 400), photo("c", 100)], 900);

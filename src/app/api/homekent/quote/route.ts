@@ -4,6 +4,7 @@ import {
   estimateFor,
   parseContact,
   parseSelection,
+  standardAssessment,
   type ContactDetails,
   type EstimateRecord,
   type QuoteRecord,
@@ -13,6 +14,7 @@ import { attachmentLimitBytes, buildQuoteEmail, splitAttachments } from "@/lib/h
 import { clientIp, createRateLimiter } from "@/lib/homekent/rate-limit";
 import {
   claimQuoteSend,
+  createEstimateDir,
   estimateDir,
   isValidEstimateId,
   listPhotos,
@@ -21,6 +23,7 @@ import {
   releaseQuoteSend,
   writeEstimateJson,
 } from "@/lib/homekent/uploads";
+import { fallbackSummary } from "@/lib/homekent/vision";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -90,6 +93,56 @@ async function handlePhotoQuote(body: PhotoQuoteBody) {
     return NextResponse.json({ ok: false, error: selectionResult.error }, { status: 400 });
   }
 
+  return sendOnce(id, stored, selectionResult.selection, contactResult.contact);
+}
+
+type NoPhotoQuoteBody = PhotoQuoteBody & { mode?: unknown; requestId?: unknown };
+
+/**
+ * Instant estimate without photos. The browser generates `requestId` once per
+ * request so retries hit the same send lock; the price is always recalculated
+ * here at standard condition, and any totals the client sends are ignored.
+ */
+async function handleNoPhotoQuote(body: NoPhotoQuoteBody) {
+  if (!isValidEstimateId(body.requestId)) {
+    return NextResponse.json(
+      { ok: false, error: "Something went wrong preparing your request. Please refresh the page and try again." },
+      { status: 400 },
+    );
+  }
+  const id = body.requestId;
+
+  const selectionResult = parseSelection({ service: body.service, size: body.size, addons: body.addons });
+  if (!selectionResult.ok) {
+    return NextResponse.json({ ok: false, error: selectionResult.error }, { status: 400 });
+  }
+  const contactResult = parseContact(body as Record<string, unknown>);
+  if (!contactResult.ok) {
+    return NextResponse.json({ ok: false, error: contactResult.error }, { status: 400 });
+  }
+
+  await createEstimateDir(id);
+  const existing = await readEstimateJson<EstimateRecord>(id, "estimate.json");
+  if (existing && existing.source !== "no-photos") {
+    return NextResponse.json(
+      { ok: false, error: "Something went wrong preparing your request. Please refresh the page and try again." },
+      { status: 409 },
+    );
+  }
+  const stored: EstimateRecord = existing ?? {
+    id,
+    createdAt: new Date().toISOString(),
+    selection: selectionResult.selection,
+    source: "no-photos",
+    assessment: standardAssessment(fallbackSummary("no-photos")),
+    photos: [],
+  };
+  if (!existing) await writeEstimateJson(id, "estimate.json", stored);
+
+  return sendOnce(id, stored, selectionResult.selection, contactResult.contact);
+}
+
+async function sendOnce(id: string, stored: EstimateRecord, selection: QuoteSelection, contact: ContactDetails) {
   const claim = await claimQuoteSend(id);
   if (claim === "busy") {
     return NextResponse.json(
@@ -109,14 +162,14 @@ async function handlePhotoQuote(body: PhotoQuoteBody) {
   }
 
   try {
-    return await sendPhotoQuote(id, stored, selectionResult.selection, contactResult.contact);
+    return await sendQuote(id, stored, selection, contact);
   } catch (error) {
     await releaseQuoteSend(id).catch(() => undefined);
     throw error;
   }
 }
 
-async function sendPhotoQuote(
+async function sendQuote(
   id: string,
   stored: EstimateRecord,
   selection: QuoteSelection,
@@ -273,6 +326,10 @@ export async function POST(request: Request) {
         { ok: false, error: "Please fill in all required fields." },
         { status: 400 },
       );
+    }
+
+    if ("mode" in raw && raw.mode === "no-photos") {
+      return await handleNoPhotoQuote(raw as NoPhotoQuoteBody);
     }
 
     if ("estimateId" in raw) {

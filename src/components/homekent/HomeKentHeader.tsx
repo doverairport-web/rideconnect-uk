@@ -38,7 +38,7 @@ export async function HomeKentHeader() {
       <div className="bg-homekent-navy text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs sm:px-6">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-white/80">
-            <span className="flex items-center gap-1.5">
+            <span className="hidden items-center gap-1.5 md:flex">
               <MapPinIcon />
               {HOMEKENT_AREAS}
             </span>
@@ -73,7 +73,7 @@ export async function HomeKentHeader() {
             <HomeKentLogo compactOnMobile />
           </Link>
 
-          <nav className="hidden items-center gap-7 text-xs font-semibold uppercase tracking-wider text-homekent-navy/80 lg:flex">
+          <nav className="hidden items-center gap-5 whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-homekent-navy/80 lg:flex xl:gap-7">
             {navLinks.map((link) => (
               <Link
                 key={link.label}
@@ -87,7 +87,7 @@ export async function HomeKentHeader() {
 
           <div className="flex items-center gap-3">
             <div className="hidden items-center gap-4 sm:flex">
-              <a href={`tel:${homekentTelHref()}`} className="flex items-center gap-3">
+              <a href={`tel:${homekentTelHref()}`} className="flex items-center gap-3 whitespace-nowrap">
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-homekent-gold/15 text-homekent-gold">
                   <PhoneIcon />
                 </span>
@@ -98,26 +98,12 @@ export async function HomeKentHeader() {
                   <span className="text-[11px] text-homekent-muted">Call us anytime</span>
                 </span>
               </a>
-              <a
-                href={`mailto:${HOMEKENT_EMAIL}`}
-                className="hidden items-center gap-3 lg:flex"
-              >
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-homekent-gold/15 text-homekent-gold">
-                  <MailIcon />
-                </span>
-                <span>
-                  <span className="block text-sm font-bold text-homekent-navy">
-                    {HOMEKENT_EMAIL}
-                  </span>
-                  <span className="text-[11px] text-homekent-muted">Email us anytime</span>
-                </span>
-              </a>
             </div>
             <Link
               href={quote}
-              className="rounded bg-homekent-gold px-4 py-2 text-xs font-bold uppercase tracking-wide text-homekent-navy transition hover:bg-homekent-gold-light lg:hidden"
+              className="whitespace-nowrap rounded bg-homekent-gold px-3.5 py-2 text-xs font-bold uppercase tracking-wide text-homekent-navy transition hover:bg-homekent-gold-light lg:hidden"
             >
-              Quote
+              Instant Quote
             </Link>
           </div>
         </div>

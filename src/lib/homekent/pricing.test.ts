@@ -6,6 +6,9 @@ import {
   normaliseAddons,
   PricingError,
   roundToNearest5,
+  SERVICE_IDS,
+  sizesForService,
+  standardEstimate,
   type PricedEstimate,
   type ServiceId,
   type SizeId,
@@ -206,5 +209,40 @@ describe("±10% range rounding", () => {
         }
       }
     }
+  });
+});
+
+describe("standardEstimate (no-photo and hero guide price)", () => {
+  it("matches a Level 1 calculation for every service and size", () => {
+    for (const service of SERVICE_IDS) {
+      for (const size of sizesForService(service)) {
+        expect(standardEstimate(service, size)).toEqual(calculateEstimate({ service, size, conditionLevel: 1 }));
+      }
+    }
+  });
+
+  it("shows the ±10% range rounded to the nearest £5 with no condition uplift", () => {
+    const regular = standardEstimate("regular", "small");
+    expect([regular.min, regular.max, regular.hours]).toEqual([60, 75, 3]);
+    expect(regular.multiplier).toBe(1);
+    expect(regular.conditionAdjustment).toBe(0);
+
+    const airbnb = standardEstimate("airbnb", "2b2ba");
+    expect([airbnb.min, airbnb.max]).toEqual([70, 85]);
+  });
+
+  it("itemises the base service and selected extras", () => {
+    const estimate = standardEstimate("deep", "medium", { oven: true, linen: true, linenBeds: 2 });
+    expect(estimate.breakdown).toEqual([
+      { label: "Deep cleaning — 3 bed / 1–2 bath", amount: 265 },
+      { label: "Oven detail", amount: 45 },
+      { label: "Linen & bedding (2 beds)", amount: 20 },
+    ]);
+    expect(estimate.midpoint).toBe(330);
+    expect([estimate.min, estimate.max]).toEqual([295, 365]);
+  });
+
+  it("rejects sizes that do not belong to the service", () => {
+    expect(() => standardEstimate("airbnb", "small")).toThrow(PricingError);
   });
 });

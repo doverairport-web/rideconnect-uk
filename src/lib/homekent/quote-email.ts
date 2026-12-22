@@ -51,10 +51,19 @@ export function buildQuoteEmail(
     estimate.kind === "priced"
       ? `${formatGbp(estimate.min)}–${formatGbp(estimate.max)}`
       : "manual quote needed";
+  const noPhotos = record.source === "no-photos" && record.photos.length === 0;
 
-  const lines: string[] = [
-    `New photo quote request from the ${HOMEKENT_NAME} website`,
-    `Reference: ${record.id}`,
+  const lines: string[] = noPhotos
+    ? [
+        `New instant quote request (no photos) from the ${HOMEKENT_NAME} website`,
+        `Reference: ${record.id}`,
+        "",
+        "*** NO PHOTOS ATTACHED — the customer was shown the standard-condition guide estimate (Level 1, ×1.0). ***",
+        "Please check the property's condition with the customer before confirming the price.",
+      ]
+    : [`New photo quote request from the ${HOMEKENT_NAME} website`, `Reference: ${record.id}`];
+
+  lines.push(
     "",
     "CUSTOMER",
     `Name: ${contact.name}`,
@@ -62,7 +71,7 @@ export function buildQuoteEmail(
     `Phone: ${contact.phone}`,
     `Postcode / area: ${contact.postcode}`,
     `Preferred date: ${formatUkDate(contact.preferredDate)}`,
-  ];
+  );
   if (contact.notes) lines.push(`Notes: ${contact.notes}`);
 
   lines.push("", "JOB", `Service: ${service}`, `Property: ${size}`);
@@ -71,11 +80,12 @@ export function buildQuoteEmail(
     .map((id) => (id === "linen" ? `${ADDON_LABELS.linen} × ${selection.addons.linenBeds}` : ADDON_LABELS[id]));
   lines.push(`Extras: ${extras.length ? extras.join(", ") : "none"}`);
 
-  lines.push("", "ESTIMATE");
+  lines.push("", noPhotos ? "STANDARD-CONDITION GUIDE ESTIMATE (NO PHOTOS)" : "ESTIMATE");
   if (estimate.kind === "priced") {
     for (const line of estimate.breakdown) {
       lines.push(`  ${line.label}: ${formatGbp(line.amount)}`);
     }
+    if (noPhotos) lines.push("  Condition: Standard (Level 1, ×1.0) — assumed, as no photos were added");
     lines.push(
       `  Midpoint: ${formatGbp(estimate.midpoint)}`,
       `  Range shown to customer: ${formatGbp(estimate.min)} – ${formatGbp(estimate.max)} (±10%, nearest £5)`,
@@ -121,11 +131,15 @@ export function buildQuoteEmail(
 
   lines.push(
     "",
-    "The customer was told this is a guide estimate based on their photos and that the final price is confirmed after review.",
+    noPhotos
+      ? "The customer was told this is a standard-condition guide estimate (no photos added) and that the final price is confirmed after review."
+      : "The customer was told this is a guide estimate based on their photos and that the final price is confirmed after review.",
   );
 
   return {
-    subject: `${HOMEKENT_NAME} photo quote — ${service}, ${size} — ${headline}`,
+    subject: noPhotos
+      ? `${HOMEKENT_NAME} instant quote (no photos) — ${service}, ${size} — ${headline}`
+      : `${HOMEKENT_NAME} photo quote — ${service}, ${size} — ${headline}`,
     text: lines.join("\n"),
   };
 }
