@@ -103,6 +103,7 @@ export function HomeKentQuoteWizard({ initialService }: { initialService?: Servi
   const headingRef = useRef<HTMLHeadingElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const photosRef = useRef<Photo[]>([]);
+  const photoSeq = useRef(0);
   photosRef.current = photos;
 
   useEffect(() => {
@@ -157,7 +158,8 @@ export function HomeKentQuoteWizard({ initialService }: { initialService?: Servi
     for (const file of files) {
       try {
         const blob = await compressPhoto(file);
-        const photo = { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob) };
+        photoSeq.current += 1;
+        const photo = { id: `photo-${photoSeq.current}`, blob, url: URL.createObjectURL(blob) };
         setPhotos((current) => [...current, photo]);
         setPhotosVersion((version) => version + 1);
       } catch (error) {
@@ -292,7 +294,7 @@ export function HomeKentQuoteWizard({ initialService }: { initialService?: Servi
   }
 
   return (
-    <div ref={rootRef} className="scroll-mt-32 rounded-2xl border border-homekent-navy/8 bg-white shadow-xl">
+    <div ref={rootRef} className="scroll-mt-52 rounded-2xl sm:scroll-mt-36 border border-homekent-navy/8 bg-white shadow-xl">
       {step < 3 ? <StepIndicator step={step} /> : null}
 
       <div className="p-5 sm:p-8">
